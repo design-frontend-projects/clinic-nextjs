@@ -1,16 +1,20 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getBookingContext } from "@/app/actions/booking";
 import {
   getDoctorAppointments,
   type DoctorAppointmentCatalogItem,
 } from "@/app/actions/doctor";
 import { fetchTenantInfoAction } from "@/app/actions/tenant";
-import { useAppointmentsRealtime } from "@/lib/appointments/use-appointments-realtime";
+import {
+  APPOINTMENT_KEYS,
+  useAppointmentsRealtime,
+} from "@/lib/appointments/use-appointments-realtime";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
+import { LiveBadge } from "@/components/ui/live-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
@@ -22,6 +26,7 @@ import {
   TestTube,
   Pencil,
   Eye,
+  RefreshCw,
 } from "lucide-react";
 import { Link } from "@/i18n/routing";
 import {
@@ -32,6 +37,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { AddLabRequestDialog } from "@/components/doctor/add-lab-request-dialog";
 import { BookingDetailSheet } from "@/components/bookings/booking-detail-sheet";
 import {
@@ -65,6 +72,7 @@ export default function DoctorAppointmentsPage() {
   const tGender = useTranslations("enums.gender");
   const tCat = useTranslations("admin.billing.categories");
   const locale = useLocale();
+  const queryClient = useQueryClient();
 
   const [dateFilter, setDateFilter] =
     useState<ApptDateFilter>(DEFAULT_APPT_FILTER);
@@ -89,9 +97,17 @@ export default function DoctorAppointmentsPage() {
     queryFn: () => getBookingContext(),
   });
 
-  useAppointmentsRealtime(tenant?.clinicId);
+  useAppointmentsRealtime(tenant?.clinicId, {
+    doctorId: tenant?.profileId,
+    onInsert: () => toast.info(t("toastNewAppointment")),
+    onCheckIn: () => toast.success(t("toastPatientCheckedIn")),
+  });
 
-  const { data: appointments = [] } = useQuery({
+  const {
+    data: appointments = [],
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ["doctor-appointments", dateFilter, statusFilter],
     queryFn: () =>
       getDoctorAppointments({
@@ -99,6 +115,7 @@ export default function DoctorAppointmentsPage() {
         date: dateFilter.date,
         status: statusFilter,
       }),
+    refetchInterval: 30_000,
   });
 
   const columns = useMemo<ColumnDef<Appointment>[]>(
@@ -189,11 +206,15 @@ export default function DoctorAppointmentsPage() {
         id: "actions",
         cell: ({ row }) => {
           const isCompleted = row.original.status === "completed";
+          const isCheckedIn = row.original.status === "checked_in";
           const isTerminal =
             isCompleted ||
             row.original.status === "cancelled" ||
             row.original.status === "no_show";
           const canEditRow = !isTerminal;
+          const gateTooltip = isCompleted
+            ? t("tipCompleted")
+            : t("tipCheckInRequired");
           const patientName = `${row.original.patients?.first_name ?? ""} ${
             row.original.patients?.last_name ?? ""
           }`.trim();
@@ -277,12 +298,8 @@ export default function DoctorAppointmentsPage() {
                 variant="ghost"
                 size="sm"
                 className="rounded-lg hover:bg-accent-yellow-soft hover:text-accent-yellow transition-all"
-                disabled={isCompleted}
-                title={
-                  isCompleted
-                    ? t("tipCompleted")
-                    : t("tipAddLabRequest")
-                }
+                disabled={!isCheckedIn}
+                title={isCheckedIn ? t("tipAddLabRequest") : gateTooltip}
                 onClick={() =>
                   setLabRequestFor({
                     appointmentId: row.original.id,
@@ -294,18 +311,7 @@ export default function DoctorAppointmentsPage() {
                 <span className="hidden md:inline font-semibold">{t("actionLabRequest")}</span>
               </Button>
 
-              {isCompleted ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled
-                  className="rounded-lg opacity-40 cursor-not-allowed"
-                  title={t("tipCompleted")}
-                >
-                  <span className="hidden md:inline font-semibold">{t("actionConsultation")}</span>
-                  <ChevronRight className="h-4 w-4 md:ml-2" />
-                </Button>
-              ) : (
+              {isCheckedIn ? (
                 <Link
                   href={`/doctor/patients/${row.original.patients?.id}?appointmentId=${row.original.id}`}
                 >
@@ -324,6 +330,28 @@ export default function DoctorAppointmentsPage() {
                     <ChevronRight className="h-4 w-4" />
                   </Button>
                 </Link>
+              ) : (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled
+                    className="hidden md:flex rounded-lg opacity-40 cursor-not-allowed"
+                    title={gateTooltip}
+                  >
+                    <span className="font-semibold">{t("actionConsultation")}</span>
+                    <ChevronRight className="ml-2 h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    disabled
+                    className="md:hidden rounded-lg opacity-40 cursor-not-allowed"
+                    title={gateTooltip}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </>
               )}
             </div>
           );
@@ -342,9 +370,12 @@ export default function DoctorAppointmentsPage() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground via-muted-foreground to-foreground bg-clip-text text-transparent">
-            {t("title")}
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground via-muted-foreground to-foreground bg-clip-text text-transparent">
+              {t("title")}
+            </h1>
+            <LiveBadge />
+          </div>
           <p className="text-muted-foreground">
             {t("subtitle")}
           </p>
@@ -364,6 +395,27 @@ export default function DoctorAppointmentsPage() {
               <SelectItem value="no_show">{t("statusNoShow")}</SelectItem>
             </SelectContent>
           </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isFetching}
+            aria-label={t("refresh")}
+            className="rounded-xl bg-card/50 border-border/50 shadow-sm backdrop-blur-md"
+            onClick={() => {
+              void queryClient.invalidateQueries({
+                queryKey: APPOINTMENT_KEYS.doctor,
+              });
+              void refetch();
+            }}
+          >
+            <RefreshCw
+              className={cn("h-4 w-4 sm:me-1.5", isFetching && "animate-spin")}
+            />
+            <span className="hidden sm:inline">
+              {isFetching ? t("refreshing") : t("refresh")}
+            </span>
+          </Button>
         </div>
       </div>
 

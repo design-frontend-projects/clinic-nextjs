@@ -20,10 +20,12 @@ export default async function PatientConsultationPage({
       labOrders,
       currentDoctorProfileId,
       currentDoctorName,
+      currentDoctorRole,
       clinicName,
       canConfirmAllPatientLabs,
       isReadOnly,
       currentAppointment,
+      currentAppointmentInvoice,
     },
     bodyChartContext,
   ] = await Promise.all([
@@ -41,9 +43,11 @@ export default async function PatientConsultationPage({
       readOnly={isReadOnly}
       currentDoctorProfileId={currentDoctorProfileId}
       currentDoctorName={currentDoctorName}
+      currentDoctorRole={currentDoctorRole}
       clinicName={clinicName}
       canConfirmAllPatientLabs={canConfirmAllPatientLabs}
       currentAppointment={currentAppointment}
+      currentAppointmentInvoice={currentAppointmentInvoice}
       initialBodyChartContext={bodyChartContext}
     />
   );

@@ -13,10 +13,14 @@ const prismaMock = vi.hoisted(() => ({
   },
   lab_orders: {
     findMany: vi.fn(),
+    create: vi.fn(),
   },
   appointments: {
     findFirst: vi.fn(),
     update: vi.fn(),
+  },
+  invoices: {
+    findFirst: vi.fn(),
   },
 }));
 
@@ -30,7 +34,11 @@ vi.mock("next/cache", () => ({
 
 import { requireTenantInfo } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { createEncounter, getPatientDetails } from "@/app/actions/doctor";
+import {
+  createEncounter,
+  createLabOrder,
+  getPatientDetails,
+} from "@/app/actions/doctor";
 
 const mockTenant = vi.mocked(requireTenantInfo);
 const mockRevalidatePath = vi.mocked(revalidatePath);
@@ -81,6 +89,7 @@ beforeEach(() => {
   prismaMock.encounters.findMany.mockResolvedValue([]);
   prismaMock.prescriptions.findMany.mockResolvedValue([]);
   prismaMock.lab_orders.findMany.mockResolvedValue([]);
+  prismaMock.invoices.findFirst.mockResolvedValue(null);
 });
 
 describe("getPatientDetails read-only mode", () => {
@@ -93,7 +102,7 @@ describe("getPatientDetails read-only mode", () => {
     expect(prismaMock.appointments.findFirst).not.toHaveBeenCalled();
   });
 
-  it("queries excluding completed, cancelled, and no_show appointments and returns isReadOnly: true when none matches", async () => {
+  it("queries only checked_in non-deleted appointments and returns isReadOnly: true when none matches", async () => {
     prismaMock.appointments.findFirst.mockResolvedValue(null);
 
     const res = await getPatientDetails(PATIENT_ID, APPT_ID);
@@ -105,22 +114,44 @@ describe("getPatientDetails read-only mode", () => {
           clinic_id: CLINIC_ID,
           patient_id: PATIENT_ID,
           doctor_id: DOCTOR_ID,
-          status: { notIn: ["completed", "cancelled", "no_show"] },
+          status: "checked_in",
+          deleted_at: null,
         },
       }),
     );
     expect(res.isReadOnly).toBe(true);
     expect(res.currentAppointment).toBeNull();
+    expect(res.currentAppointmentInvoice).toBeNull();
     expect(res.canConfirmAllPatientLabs).toBe(false);
   });
 
-  it("returns isReadOnly: false and currentAppointment when an active appointment matches", async () => {
+  it("returns isReadOnly: false, currentAppointment, and currentAppointmentInvoice when a checked_in appointment matches", async () => {
     prismaMock.appointments.findFirst.mockResolvedValue({
       id: APPT_ID,
       appointment_date: new Date("2026-11-28T10:00:00Z"),
-      status: "scheduled",
+      status: "checked_in",
       notes: "Follow-up",
       billing_catalog_items: null,
+    });
+    prismaMock.invoices.findFirst.mockResolvedValue({
+      id: "77777777-7777-4777-8777-777777777777",
+      invoice_number: "INV-77777777",
+      status: "issued",
+      created_by: DOCTOR_ID,
+      patient_id: PATIENT_ID,
+      total_amount: 120,
+      insurance_claims: [],
+      payments: [],
+      invoice_items: [
+        {
+          id: "88888888-8888-4888-8888-888888888888",
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Visit",
+          quantity: 1,
+          unit_price: 120,
+        },
+      ],
     });
 
     const res = await getPatientDetails(PATIENT_ID, APPT_ID);
@@ -129,8 +160,14 @@ describe("getPatientDetails read-only mode", () => {
     expect(res.canConfirmAllPatientLabs).toBe(true);
     expect(res.currentAppointment).toMatchObject({
       id: APPT_ID,
-      status: "scheduled",
+      status: "checked_in",
       notes: "Follow-up",
+    });
+    expect(res.currentAppointmentInvoice).toMatchObject({
+      id: "77777777-7777-4777-8777-777777777777",
+      invoice_number: "INV-77777777",
+      status: "issued",
+      net_amount: 120,
     });
   });
 });
@@ -179,10 +216,27 @@ describe("createEncounter active-appointment guard", () => {
     },
   );
 
-  it("creates the encounter, marks the appointment completed, and revalidates paths for an active appointment", async () => {
+  it("rejects calls for a scheduled appointment (not yet checked in)", async () => {
     prismaMock.appointments.findFirst.mockResolvedValue({
       id: APPT_ID,
       status: "scheduled",
+      branch_id: BRANCH_ID,
+    });
+
+    await expect(
+      createEncounter(PATIENT_ID, {
+        appointment_id: APPT_ID,
+        diagnosis: "Acute Pharyngitis",
+        notes: "Sore throat and fever for 2 days.",
+      }),
+    ).rejects.toThrow("Patient must be checked in");
+    expect(prismaMock.encounters.create).not.toHaveBeenCalled();
+  });
+
+  it("creates the encounter, marks the appointment completed, and revalidates paths for a checked_in appointment", async () => {
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
       branch_id: BRANCH_ID,
     });
     prismaMock.encounters.create.mockResolvedValue({
@@ -222,5 +276,73 @@ describe("createEncounter active-appointment guard", () => {
     );
     expect(mockRevalidatePath).toHaveBeenCalledWith("/doctor/appointments");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/doctor");
+  });
+});
+
+describe("createLabOrder checked_in guard", () => {
+  it.each(["scheduled", "cancelled", "no_show"])(
+    "rejects lab order creation for a %s appointment",
+    async (status) => {
+      prismaMock.appointments.findFirst.mockResolvedValue({
+        id: APPT_ID,
+        status,
+        patient_id: PATIENT_ID,
+        branch_id: BRANCH_ID,
+      });
+
+      const res = await createLabOrder({
+        appointment_id: APPT_ID,
+        test_name: "CBC",
+      });
+
+      expect(res).toEqual({
+        error: "Patient must be checked in before requesting a lab order",
+      });
+      expect(prismaMock.lab_orders.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects lab order creation for a completed appointment", async () => {
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "completed",
+      patient_id: PATIENT_ID,
+      branch_id: BRANCH_ID,
+    });
+
+    const res = await createLabOrder({
+      appointment_id: APPT_ID,
+      test_name: "CBC",
+    });
+
+    expect(res).toEqual({
+      error: "Cannot add a lab request for a completed appointment",
+    });
+    expect(prismaMock.lab_orders.create).not.toHaveBeenCalled();
+  });
+
+  it("creates a lab order when the appointment is checked_in", async () => {
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
+      patient_id: PATIENT_ID,
+      branch_id: BRANCH_ID,
+    });
+    prismaMock.lab_orders.create.mockResolvedValue({
+      id: "99999999-9999-4999-8999-999999999999",
+      status: "ordered",
+      test_name: "CBC",
+    });
+
+    const res = await createLabOrder({
+      appointment_id: APPT_ID,
+      test_name: "CBC",
+    });
+
+    expect(res).toMatchObject({
+      success: true,
+      labOrder: { test_name: "CBC", status: "ordered" },
+    });
+    expect(prismaMock.lab_orders.create).toHaveBeenCalledTimes(1);
   });
 });

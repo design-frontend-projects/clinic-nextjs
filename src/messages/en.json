@@ -1108,7 +1108,12 @@
         "tipEdit": "Edit appointment details",
         "actionView": "Details",
         "tipView": "View appointment details",
-        "colService": "Service"
+        "colService": "Service",
+        "refresh": "Refresh",
+        "refreshing": "Refreshing...",
+        "tipCheckInRequired": "Patient must be checked in first",
+        "toastNewAppointment": "New appointment added to your schedule",
+        "toastPatientCheckedIn": "A patient has checked in for their appointment"
       },
       "labs": {
         "title": "Lab Orders",
@@ -1191,7 +1196,12 @@
         "servicePrice": "Price",
         "readOnlyBadge": "View Only",
         "readOnlyHint": "Viewing patient file history. Start a consultation from My Appointments to record a new encounter.",
-        "pastEncountersDesc": "Complete clinical encounter history for this patient."
+        "pastEncountersDesc": "Complete clinical encounter history for this patient.",
+        "visitInvoiceTitle": "Visit Invoice",
+        "visitInvoiceDesc": "Create or update the invoice for this consultation",
+        "editInvoiceBtn": "Edit Invoice",
+        "invoiceLinkedLabel": "Invoice #{number}",
+        "invoicePaidLocked": "Invoice Paid"
       },
       "encounter": {
         "errDiagnosisRequired": "Diagnosis is required",
@@ -1778,11 +1788,7 @@
   "plans": {
     "basic": "Basic",
     "basicPrice": "$29/mo",
-    "basicFeatures": [
-      "1 Branch",
-      "Up to 3 Staff Users",
-      "Basic Reporting"
-    ],
+    "basicFeatures": ["1 Branch", "Up to 3 Staff Users", "Basic Reporting"],
     "pro": "Pro",
     "proPrice": "$99/mo",
     "proFeatures": [

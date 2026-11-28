@@ -64,6 +64,7 @@ interface EditInvoiceDialogProps {
   invoice: EditableInvoiceTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSuccess?: () => void;
 }
 
 function toEditableItems(invoice: EditableInvoiceTarget): EditableLineItem[] {
@@ -80,9 +81,11 @@ function toEditableItems(invoice: EditableInvoiceTarget): EditableLineItem[] {
 function EditInvoiceDialogBody({
   invoice,
   onOpenChange,
+  onSuccess,
 }: {
   invoice: EditableInvoiceTarget;
   onOpenChange: (open: boolean) => void;
+  onSuccess?: () => void;
 }) {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
@@ -194,6 +197,7 @@ function EditInvoiceDialogBody({
       queryClient.invalidateQueries({
         queryKey: ["invoice-history", invoice.id],
       });
+      onSuccess?.();
       onOpenChange(false);
     });
   };
@@ -449,6 +453,7 @@ export function EditInvoiceDialog({
   invoice,
   open,
   onOpenChange,
+  onSuccess,
 }: EditInvoiceDialogProps) {
   if (!invoice) return null;
 
@@ -459,6 +464,7 @@ export function EditInvoiceDialog({
           key={invoice.id}
           invoice={invoice}
           onOpenChange={onOpenChange}
+          onSuccess={onSuccess}
         />
       )}
     </Dialog>

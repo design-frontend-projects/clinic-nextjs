@@ -318,7 +318,7 @@ export function DoctorDashboardClient({
                         {apt.patientId && (
                           <Link
                             href={
-                              apt.status !== "completed"
+                              apt.status === "checked_in"
                                 ? `/doctor/patients/${apt.patientId}?appointmentId=${apt.id}`
                                 : `/doctor/patients/${apt.patientId}`
                             }
@@ -327,7 +327,7 @@ export function DoctorDashboardClient({
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 rounded-lg text-muted-foreground hover:text-accent-blue hover:bg-accent-blue-soft transition-colors"
-                              title={apt.status !== "completed" ? t("startConsultation") : t("viewFile")}
+                              title={apt.status === "checked_in" ? t("startConsultation") : t("viewFile")}
                             >
                               <ChevronRight className="h-4 w-4" />
                             </Button>

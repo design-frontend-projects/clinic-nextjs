@@ -261,6 +261,7 @@ model appointments {
   profiles              profiles?              @relation(fields: [doctor_id], references: [id])
   patients              patients               @relation(fields: [patient_id], references: [id], onDelete: Cascade)
   encounters            encounters[]
+  invoices              invoices[]
   lab_orders            lab_orders[]
   patient_body_charts   patient_body_charts[]
 
@@ -291,6 +292,7 @@ model invoices {
   clinic_id        String             @db.Uuid
   branch_id        String?            @db.Uuid
   patient_id       String?            @db.Uuid
+  appointment_id   String?            @db.Uuid
   created_by       String?            @db.Uuid
   invoice_type     String?
   total_amount     Decimal?           @db.Decimal(12, 2)
@@ -302,6 +304,7 @@ model invoices {
   insurance_claims insurance_claims[]
   invoice_history  invoice_history[]
   invoice_items    invoice_items[]
+  appointments     appointments?      @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
   branches         branches?          @relation(fields: [branch_id], references: [id])
   clinics          clinics            @relation(fields: [clinic_id], references: [id])
   creator          profiles?          @relation("invoice_creator", fields: [created_by], references: [id], onDelete: SetNull)
@@ -309,6 +312,7 @@ model invoices {
   payments         payments[]
   pharmacy_sales   pharmacy_sales[]
 
+  @@index([appointment_id])
   @@index([branch_id])
   @@index([created_by])
   @@index([clinic_id, updated_at, id])

@@ -50,9 +50,7 @@ export function OwnerAppointmentsWidget() {
               <Clock className="h-5 w-5" />
               {t("title")}
             </CardTitle>
-            <CardDescription>
-              {t("description")}
-            </CardDescription>
+            <CardDescription>{t("description")}</CardDescription>
           </div>
           <Link href="/doctor/appointments">
             <Button variant="outline" size="sm">
@@ -105,7 +103,7 @@ export function OwnerAppointmentsWidget() {
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge status={apt.status} />
-                {apt.patientId && apt.status !== "completed" && (
+                {apt.patientId && apt.status === "checked_in" && (
                   <Link
                     href={`/doctor/patients/${apt.patientId}?appointmentId=${apt.id}`}
                     title={t("startConsultation")}

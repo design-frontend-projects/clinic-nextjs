@@ -29,6 +29,9 @@ const prismaMock = vi.hoisted(() => ({
   patients: {
     findFirst: vi.fn(),
   },
+  appointments: {
+    findFirst: vi.fn(),
+  },
   invoices: {
     findFirst: vi.fn(),
   },
@@ -77,6 +80,7 @@ const DOCTOR_CREATOR = "55555555-5555-4555-8555-555555555555";
 const DOCTOR_OTHER = "66666666-6666-4666-8666-666666666666";
 const ADMIN_USER = "77777777-7777-4777-8777-777777777777";
 const OWNER_USER = "88888888-8888-4888-8888-888888888888";
+const APPT_ID = "99999999-9999-4999-8999-999999999999";
 
 function makeTenant(profileId: string, role: string) {
   return {
@@ -488,5 +492,130 @@ describe("billing invoice lifecycle & history", () => {
       changed_by_name: "Dr. Ali",
       created_at: now.toISOString(),
     });
+  });
+});
+
+describe("appointment invoice deduplication", () => {
+  it("persists appointment_id when creating the first invoice for an appointment", async () => {
+    prismaMock.patients.findFirst.mockResolvedValue({ id: PATIENT_ID });
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      doctor_id: DOCTOR_CREATOR,
+    });
+    prismaMock.invoices.findFirst.mockResolvedValue(null);
+
+    const res = await createInvoice({
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+      apply_insurance: false,
+      items: [
+        {
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Initial Visit",
+          quantity: 1,
+          unit_price: 100,
+        },
+      ],
+    });
+
+    expect(res).toMatchObject({ success: true, gross: 100, net: 100 });
+    expect(txMock.invoices.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        patient_id: PATIENT_ID,
+        appointment_id: APPT_ID,
+        created_by: DOCTOR_CREATOR,
+      }),
+    });
+  });
+
+  it("updates the existing unpaid appointment invoice in place instead of creating a duplicate", async () => {
+    prismaMock.patients.findFirst.mockResolvedValue({ id: PATIENT_ID });
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      doctor_id: DOCTOR_CREATOR,
+    });
+    prismaMock.invoices.findFirst
+      .mockResolvedValueOnce({ id: INVOICE_ID, status: "issued" })
+      .mockResolvedValueOnce({
+        id: INVOICE_ID,
+        clinic_id: CLINIC_ID,
+        patient_id: PATIENT_ID,
+        status: "issued",
+        created_by: DOCTOR_CREATOR,
+        total_amount: 100,
+        invoice_items: [
+          {
+            catalog_item_id: null,
+            category: "consultation",
+            description: "Initial Visit",
+            quantity: 1,
+            unit_price: 100,
+            total_price: 100,
+          },
+        ],
+        payments: [],
+        insurance_claims: [],
+      });
+
+    const res = await createInvoice({
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+      apply_insurance: false,
+      items: [
+        {
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Updated Visit",
+          quantity: 1,
+          unit_price: 175,
+        },
+      ],
+    });
+
+    expect(res).toMatchObject({
+      success: true,
+      invoice_id: INVOICE_ID,
+      gross: 175,
+      net: 175,
+    });
+    expect(txMock.invoices.create).not.toHaveBeenCalled();
+    expect(txMock.invoices.update).toHaveBeenCalledWith({
+      where: { id: INVOICE_ID },
+      data: expect.objectContaining({ total_amount: 175 }),
+    });
+  });
+
+  it("blocks duplicate invoice creation when the appointment already has a paid invoice", async () => {
+    prismaMock.patients.findFirst.mockResolvedValue({ id: PATIENT_ID });
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      doctor_id: DOCTOR_CREATOR,
+    });
+    prismaMock.invoices.findFirst.mockResolvedValue({
+      id: INVOICE_ID,
+      status: "paid",
+    });
+
+    const res = await createInvoice({
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+      apply_insurance: false,
+      items: [
+        {
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Duplicate attempt",
+          quantity: 1,
+          unit_price: 100,
+        },
+      ],
+    });
+
+    expect(res).toEqual({
+      error:
+        "An invoice for this appointment has already been paid. Edit the existing invoice instead.",
+    });
+    expect(txMock.invoices.create).not.toHaveBeenCalled();
   });
 });

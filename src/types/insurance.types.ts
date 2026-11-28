@@ -118,6 +118,7 @@ export type AssignPatientInsuranceData = z.infer<
 /** Invoice creation with optional automatic insurance deduction. */
 export const createInvoiceSchema = z.object({
   patient_id: z.string().uuid("Select a patient"),
+  appointment_id: z.string().uuid().optional().nullable(),
   invoice_type: z.string().trim().max(50).optional(),
   /** Apply the patient's eligible insurance policy, if any. */
   apply_insurance: z.boolean().default(true),

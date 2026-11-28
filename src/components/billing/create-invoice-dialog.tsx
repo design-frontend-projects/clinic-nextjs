@@ -73,6 +73,7 @@ function useDebounced<T>(value: T, delay: number): T {
 }
 
 export interface CreateInvoicePrefill {
+  appointmentId?: string | null;
   patient?: PatientOption;
   catalogItem?: {
     id: string;
@@ -87,12 +88,14 @@ interface CreateInvoiceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   prefill?: CreateInvoicePrefill | null;
+  onSuccess?: (result: { invoice_id: string }) => void;
 }
 
 export function CreateInvoiceDialog({
   open,
   onOpenChange,
   prefill,
+  onSuccess,
 }: CreateInvoiceDialogProps) {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
@@ -126,7 +129,7 @@ export function CreateInvoiceDialog({
 
   const prefillKey =
     open && prefill
-      ? `${prefill.patient?.id ?? ""}:${prefill.catalogItem?.id ?? ""}:${locale}`
+      ? `${prefill.appointmentId ?? ""}:${prefill.patient?.id ?? ""}:${prefill.catalogItem?.id ?? ""}:${locale}`
       : null;
 
   if (prefillKey !== appliedPrefillKey) {
@@ -149,6 +152,8 @@ export function CreateInvoiceDialog({
             unit_price: String(prefill.catalogItem.price),
           },
         ]);
+      } else {
+        setItems([emptyLineItem]);
       }
       setApplyInsurance(true);
     }
@@ -240,6 +245,7 @@ export function CreateInvoiceDialog({
     startTransition(async () => {
       const result = await createInvoice({
         patient_id: patient.id,
+        appointment_id: prefill?.appointmentId ?? undefined,
         apply_insurance: applyInsurance,
         items: items.map((item) => ({
           catalog_item_id: item.catalog_item_id,
@@ -262,6 +268,7 @@ export function CreateInvoiceDialog({
           : t("dialog.invoiceCreated"),
       );
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      onSuccess?.({ invoice_id: result.invoice_id });
       reset();
       onOpenChange(false);
     });
@@ -278,9 +285,7 @@ export function CreateInvoiceDialog({
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("createInvoice")}</DialogTitle>
-          <DialogDescription>
-            {t("dialog.createDescription")}
-          </DialogDescription>
+          <DialogDescription>{t("dialog.createDescription")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -297,13 +302,15 @@ export function CreateInvoiceDialog({
                     {patient.phone || patient.email || ""}
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setPatient(null)}
-                >
-                  {t("dialog.changePatient")}
-                </Button>
+                {!prefill?.appointmentId && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setPatient(null)}
+                  >
+                    {t("dialog.changePatient")}
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-1">
@@ -345,8 +352,7 @@ export function CreateInvoiceDialog({
             <div className="space-y-3">
               {items.map((item, index) => {
                 const lineSubtotal =
-                  (Number(item.quantity) || 0) *
-                  (Number(item.unit_price) || 0);
+                  (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
                 return (
                   <div
                     key={index}
@@ -502,8 +508,12 @@ export function CreateInvoiceDialog({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {preview.deduction_type === "fixed"
-                    ? t("dialog.coversFixed", { amount: preview.deduction_value.toFixed(2) })
-                    : t("dialog.coversPercent", { percent: preview.deduction_value })}
+                    ? t("dialog.coversFixed", {
+                        amount: preview.deduction_value.toFixed(2),
+                      })
+                    : t("dialog.coversPercent", {
+                        percent: preview.deduction_value,
+                      })}
                   {preview.remaining_visits !== null
                     ? ` · ${t("dialog.visitsLeft", { count: preview.remaining_visits })}`
                     : ""}

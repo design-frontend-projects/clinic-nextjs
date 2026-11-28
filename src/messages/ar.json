@@ -1108,7 +1108,12 @@
         "tipEdit": "تعديل تفاصيل الموعد",
         "actionView": "التفاصيل",
         "tipView": "عرض تفاصيل الموعد",
-        "colService": "الخدمة"
+        "colService": "الخدمة",
+        "refresh": "تحديث",
+        "refreshing": "جاري التحديث...",
+        "tipCheckInRequired": "يجب تسجيل حضور المريض أولاً",
+        "toastNewAppointment": "تمت إضافة موعد جديد إلى جدولك",
+        "toastPatientCheckedIn": "تم تسجيل حضور مريض لموعده"
       },
       "labs": {
         "title": "طلبات المختبر",
@@ -1191,7 +1196,12 @@
         "servicePrice": "السعر",
         "readOnlyBadge": "للعرض فقط",
         "readOnlyHint": "عرض سجل ملف المريض فقط. ابدأ استشارة من مواعيدي لتسجيل زيارة جديدة.",
-        "pastEncountersDesc": "السجل الكامل للزيارات السريرية لهذا المريض."
+        "pastEncountersDesc": "السجل الكامل للزيارات السريرية لهذا المريض.",
+        "visitInvoiceTitle": "فاتورة الزيارة",
+        "visitInvoiceDesc": "إنشاء أو تعديل الفاتورة لهذه الاستشارة",
+        "editInvoiceBtn": "تعديل الفاتورة",
+        "invoiceLinkedLabel": "فاتورة رقم {number}",
+        "invoicePaidLocked": "الفاتورة مدفوعة"
       },
       "encounter": {
         "errDiagnosisRequired": "التشخيص مطلوب",
@@ -1778,11 +1788,7 @@
   "plans": {
     "basic": "أساسي",
     "basicPrice": "$29/شهر",
-    "basicFeatures": [
-      "1 فرع",
-      "حتى 3 موظفين",
-      "تقارير أساسية"
-    ],
+    "basicFeatures": ["1 فرع", "حتى 3 موظفين", "تقارير أساسية"],
     "pro": "برو",
     "proPrice": "$99/شهر",
     "proFeatures": [

@@ -11,6 +11,27 @@ import { z } from "zod";
 
 export type DoctorAppointmentCatalogItem = BookingCatalogItemOption;
 
+export interface AppointmentInvoiceSummary {
+  id: string;
+  invoice_number: string;
+  status: string;
+  created_by: string | null;
+  patient_id: string | null;
+  total_amount: number;
+  insurance_deduction: number;
+  net_amount: number;
+  paid_amount: number;
+  has_insurance_claim: boolean;
+  items: {
+    id: string;
+    catalog_item_id: string | null;
+    category: BillingItemCategory;
+    description: string | null;
+    quantity: number | null;
+    unit_price: number | null;
+  }[];
+}
+
 const CATALOG_ITEM_SELECT = {
   id: true,
   name_en: true,
@@ -163,6 +184,7 @@ export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
   const where: Record<string, unknown> = {
     clinic_id: tenant.clinicId,
     doctor_id: tenant.profileId,
+    deleted_at: null,
   };
 
   const { mode = "all", date, status } = filter ?? {};
@@ -282,7 +304,8 @@ export async function getPatientDetails(
             clinic_id: tenant.clinicId,
             patient_id: patientId,
             doctor_id: tenant.profileId,
-            status: { notIn: ["completed", "cancelled", "no_show"] },
+            status: "checked_in",
+            deleted_at: null,
           },
           select: {
             id: true,
@@ -297,6 +320,73 @@ export async function getPatientDetails(
       : Promise.resolve(null),
   ]);
 
+  let currentAppointmentInvoice: AppointmentInvoiceSummary | null = null;
+  if (currentAppt) {
+    const activeInvoice = await prisma.invoices.findFirst({
+      where: {
+        clinic_id: tenant.clinicId,
+        appointment_id: currentAppt.id,
+        patient_id: patientId,
+        status: { not: "cancelled" },
+        deleted_at: null,
+      },
+      include: {
+        invoice_items: {
+          where: { deleted_at: null },
+          orderBy: { updated_at: "asc" },
+        },
+        insurance_claims: true,
+        payments: {
+          where: { deleted_at: null },
+        },
+      },
+      orderBy: { created_at: "desc" },
+    });
+
+    if (activeInvoice) {
+      const gross = Math.round(Number(activeInvoice.total_amount || 0) * 100) / 100;
+      const deduction =
+        Math.round(
+          activeInvoice.insurance_claims.reduce(
+            (sum, c) => sum + Number(c.claim_amount || 0),
+            0,
+          ) * 100,
+        ) / 100;
+      const net = Math.round(Math.max(0, gross - deduction) * 100) / 100;
+      const paid =
+        Math.round(
+          activeInvoice.payments
+            .filter((p) => p.status === "paid")
+            .reduce((sum, p) => sum + Number(p.amount || 0), 0) * 100,
+        ) / 100;
+
+      currentAppointmentInvoice = {
+        id: activeInvoice.id,
+        invoice_number:
+          activeInvoice.invoice_number ||
+          `INV-${activeInvoice.id.slice(0, 8).toUpperCase()}`,
+        status: activeInvoice.status,
+        created_by: activeInvoice.created_by ?? null,
+        patient_id: activeInvoice.patient_id ?? null,
+        total_amount: gross,
+        insurance_deduction: deduction,
+        net_amount: net,
+        paid_amount: paid,
+        has_insurance_claim: activeInvoice.insurance_claims.some(
+          (c) => Number(c.claim_amount || 0) > 0,
+        ),
+        items: activeInvoice.invoice_items.map((item) => ({
+          id: item.id,
+          catalog_item_id: item.catalog_item_id ?? null,
+          category: (item.category as BillingItemCategory) ?? "other",
+          description: item.description ?? null,
+          quantity: item.quantity ?? 1,
+          unit_price: Number(item.unit_price ?? 0),
+        })),
+      };
+    }
+  }
+
   return {
     patient,
     history,
@@ -304,6 +394,7 @@ export async function getPatientDetails(
     labOrders,
     currentDoctorProfileId: tenant.profileId,
     currentDoctorName: tenant.fullName,
+    currentDoctorRole: tenant.role,
     clinicName: tenant.clinicName,
     canConfirmAllPatientLabs: Boolean(currentAppt),
     isReadOnly: !currentAppt,
@@ -318,6 +409,7 @@ export async function getPatientDetails(
             : null,
         }
       : null,
+    currentAppointmentInvoice,
   };
 }
 
@@ -370,6 +462,12 @@ export async function createEncounter(
   if (["completed", "cancelled", "no_show"].includes(appointment.status)) {
     throw new Error(
       "Cannot record an encounter for a closed or completed appointment",
+    );
+  }
+
+  if (appointment.status !== "checked_in") {
+    throw new Error(
+      "Patient must be checked in before recording an encounter",
     );
   }
 
@@ -439,6 +537,10 @@ export async function createLabOrder(input: CreateLabOrderInput) {
 
   if (appointment.status === "completed") {
     return { error: "Cannot add a lab request for a completed appointment" };
+  }
+
+  if (appointment.status !== "checked_in") {
+    return { error: "Patient must be checked in before requesting a lab order" };
   }
 
   const labOrder = await prisma.lab_orders.create({

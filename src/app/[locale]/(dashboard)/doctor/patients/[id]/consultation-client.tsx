@@ -18,6 +18,12 @@ import {
   Tag,
 } from "lucide-react";
 import { CreateInvoiceDialog } from "@/components/billing/create-invoice-dialog";
+import {
+  EditInvoiceDialog,
+  type EditableInvoiceTarget,
+} from "@/components/billing/edit-invoice-dialog";
+import type { AppointmentInvoiceSummary } from "@/app/actions/doctor";
+import { canEditInvoice } from "@/lib/invoice-permissions";
 import { PatientInsurancePanel } from "@/components/insurance/patient-insurance-panel";
 import {
   BodyChartStudio,
@@ -98,9 +104,11 @@ interface ConsultationClientProps {
   readOnly?: boolean;
   currentDoctorProfileId?: string | null;
   currentDoctorName?: string | null;
+  currentDoctorRole?: string | null;
   clinicName?: string | null;
   canConfirmAllPatientLabs?: boolean;
   currentAppointment?: CurrentAppointmentSummary | null;
+  currentAppointmentInvoice?: AppointmentInvoiceSummary | null;
   initialBodyChartContext: PatientBodyChartContext;
 }
 
@@ -140,9 +148,11 @@ export function ConsultationClient({
   readOnly = false,
   currentDoctorProfileId,
   currentDoctorName,
+  currentDoctorRole,
   clinicName,
   canConfirmAllPatientLabs = false,
   currentAppointment = null,
+  currentAppointmentInvoice = null,
   initialBodyChartContext,
 }: ConsultationClientProps) {
   const isReadOnly = readOnly || !currentAppointment;
@@ -155,6 +165,7 @@ export function ConsultationClient({
     null,
   );
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
+  const [editInvoiceOpen, setEditInvoiceOpen] = useState(false);
   const bodyChartRef = useRef<BodyChartStudioHandle | null>(null);
   const [attachChartOnEncounter, setAttachChartOnEncounter] = useState(true);
   const [selectedChartVersionId, setSelectedChartVersionId] = useState<
@@ -172,6 +183,28 @@ export function ConsultationClient({
     "Patient";
   const patientInitials = `${patient.first_name?.charAt(0) ?? ""}${patient.last_name?.charAt(0) ?? ""}`.toUpperCase();
   const ageVal = calculateAge(patient.date_of_birth);
+
+  const canEditCurrentInvoice = currentAppointmentInvoice
+    ? canEditInvoice(
+        currentAppointmentInvoice,
+        currentDoctorProfileId
+          ? { profileId: currentDoctorProfileId, role: currentDoctorRole }
+          : null,
+      )
+    : false;
+
+  const editableInvoiceTarget: EditableInvoiceTarget | null =
+    currentAppointmentInvoice
+      ? {
+          id: currentAppointmentInvoice.id,
+          invoice_number: currentAppointmentInvoice.invoice_number,
+          status: currentAppointmentInvoice.status,
+          patient_id: currentAppointmentInvoice.patient_id ?? patient.id,
+          patient_name: patientFullName,
+          has_insurance_claim: currentAppointmentInvoice.has_insurance_claim,
+          items: currentAppointmentInvoice.items,
+        }
+      : null;
 
   function toConfirmableLab(lab: LabOrder): ConfirmableLabOrder {
     return {
@@ -263,64 +296,121 @@ export function ConsultationClient({
         </div>
       </motion.div>
 
-      {/* Booked Service Banner (active consultation with catalog service only) */}
-      {!isReadOnly && currentAppointment?.catalogItem && (
+      {/* Visit Invoice & Booked Service Banner (active checked-in consultation) */}
+      {!isReadOnly && currentAppointment && (
         <motion.div variants={itemVariants}>
           <Card className="border border-primary/25 bg-primary/[0.04] backdrop-blur-md shadow-sm">
             <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Tag className="h-5 w-5" />
+                  {currentAppointment.catalogItem ? (
+                    <Tag className="h-5 w-5" />
+                  ) : (
+                    <Receipt className="h-5 w-5" />
+                  )}
                 </div>
                 <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                      {t("bookedServiceTitle")}
-                    </span>
-                    <Badge variant="secondary" className="h-5 px-2 text-[11px]">
-                      {tCat(currentAppointment.catalogItem.category)}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      dir="ltr"
-                      className="h-5 px-2 font-mono text-xs font-semibold tabular-nums"
-                    >
-                      ${currentAppointment.catalogItem.price.toFixed(2)}
-                    </Badge>
-                  </div>
-                  <p className="text-base font-bold text-foreground">
-                    {locale === "ar"
-                      ? currentAppointment.catalogItem.nameAr
-                      : currentAppointment.catalogItem.nameEn}
-                  </p>
-                  {(locale === "ar"
-                    ? currentAppointment.catalogItem.nameEn
-                    : currentAppointment.catalogItem.nameAr) !==
-                    (locale === "ar"
-                      ? currentAppointment.catalogItem.nameAr
-                      : currentAppointment.catalogItem.nameEn) && (
-                    <p className="text-xs text-muted-foreground">
-                      {locale === "ar"
+                  {currentAppointment.catalogItem ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                          {t("bookedServiceTitle")}
+                        </span>
+                        <Badge variant="secondary" className="h-5 px-2 text-[11px]">
+                          {tCat(currentAppointment.catalogItem.category)}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          dir="ltr"
+                          className="h-5 px-2 font-mono text-xs font-semibold tabular-nums"
+                        >
+                          ${currentAppointment.catalogItem.price.toFixed(2)}
+                        </Badge>
+                      </div>
+                      <p className="text-base font-bold text-foreground">
+                        {locale === "ar"
+                          ? currentAppointment.catalogItem.nameAr
+                          : currentAppointment.catalogItem.nameEn}
+                      </p>
+                      {(locale === "ar"
                         ? currentAppointment.catalogItem.nameEn
-                        : currentAppointment.catalogItem.nameAr}
-                    </p>
+                        : currentAppointment.catalogItem.nameAr) !==
+                        (locale === "ar"
+                          ? currentAppointment.catalogItem.nameAr
+                          : currentAppointment.catalogItem.nameEn) && (
+                        <p className="text-xs text-muted-foreground">
+                          {locale === "ar"
+                            ? currentAppointment.catalogItem.nameEn
+                            : currentAppointment.catalogItem.nameAr}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {currentAppointment.catalogItem.description ||
+                          t("bookedServiceDesc")}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+                        {t("visitInvoiceTitle")}
+                      </span>
+                      <p className="text-sm font-semibold text-foreground">
+                        {t("visitInvoiceDesc")}
+                      </p>
+                    </>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    {currentAppointment.catalogItem.description ||
-                      t("bookedServiceDesc")}
-                  </p>
+
+                  {currentAppointmentInvoice && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="font-mono text-xs font-semibold text-foreground">
+                        {t("invoiceLinkedLabel", {
+                          number: currentAppointmentInvoice.invoice_number,
+                        })}
+                      </span>
+                      <StatusBadge status={currentAppointmentInvoice.status} />
+                      <Badge
+                        variant="outline"
+                        dir="ltr"
+                        className="h-5 px-2 font-mono text-xs font-semibold tabular-nums"
+                      >
+                        ${currentAppointmentInvoice.net_amount.toFixed(2)}
+                      </Badge>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <Button
-                type="button"
-                size="sm"
-                className="shrink-0"
-                onClick={() => setInvoiceDialogOpen(true)}
-              >
-                <Receipt className="me-1.5 h-4 w-4" />
-                {t("createInvoiceFromService")}
-              </Button>
+              {currentAppointmentInvoice ? (
+                canEditCurrentInvoice ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => setEditInvoiceOpen(true)}
+                  >
+                    <Pencil className="me-1.5 h-4 w-4" />
+                    {t("editInvoiceBtn")}
+                  </Button>
+                ) : (
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 px-3 py-1.5 text-xs font-semibold"
+                  >
+                    {t("invoicePaidLocked")}
+                  </Badge>
+                )
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => setInvoiceDialogOpen(true)}
+                >
+                  <Receipt className="me-1.5 h-4 w-4" />
+                  {t("createInvoiceFromService")}
+                </Button>
+              )}
             </CardContent>
           </Card>
         </motion.div>
@@ -720,11 +810,12 @@ export function ConsultationClient({
         readOnly={isReadOnly}
         onConfirmed={() => router.refresh()}
       />
-      {!isReadOnly && currentAppointment?.catalogItem && (
+      {!isReadOnly && currentAppointment && !currentAppointmentInvoice && (
         <CreateInvoiceDialog
           open={invoiceDialogOpen}
           onOpenChange={setInvoiceDialogOpen}
           prefill={{
+            appointmentId: currentAppointment.id,
             patient: {
               id: patient.id,
               first_name: patient.first_name,
@@ -734,6 +825,15 @@ export function ConsultationClient({
             },
             catalogItem: currentAppointment.catalogItem,
           }}
+          onSuccess={() => router.refresh()}
+        />
+      )}
+      {!isReadOnly && editableInvoiceTarget && canEditCurrentInvoice && (
+        <EditInvoiceDialog
+          invoice={editableInvoiceTarget}
+          open={editInvoiceOpen}
+          onOpenChange={setEditInvoiceOpen}
+          onSuccess={() => router.refresh()}
         />
       )}
     </motion.div>

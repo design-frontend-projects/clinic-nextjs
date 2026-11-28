@@ -422,6 +422,56 @@ export async function createInvoice(
     });
     if (!patient) return { error: "Patient not found." };
 
+    if (parsed.appointment_id) {
+      const appointment = await prisma.appointments.findFirst({
+        where: {
+          id: parsed.appointment_id,
+          clinic_id: tenant.clinicId,
+          patient_id: parsed.patient_id,
+          deleted_at: null,
+        },
+        select: { id: true, doctor_id: true },
+      });
+      if (!appointment) {
+        return { error: "Appointment not found for this patient." };
+      }
+      if (
+        tenant.role === "doctor" &&
+        appointment.doctor_id !== tenant.profileId
+      ) {
+        return {
+          error: "Unauthorized: appointment is assigned to another doctor.",
+        };
+      }
+
+      const existingForAppointment = await prisma.invoices.findFirst({
+        where: {
+          clinic_id: tenant.clinicId,
+          appointment_id: parsed.appointment_id,
+          status: { not: "cancelled" },
+          deleted_at: null,
+        },
+        select: { id: true, status: true },
+      });
+
+      if (existingForAppointment) {
+        if (existingForAppointment.status === "paid") {
+          return {
+            error:
+              "An invoice for this appointment has already been paid. Edit the existing invoice instead.",
+          };
+        }
+        return updateInvoiceItems({
+          invoice_id: existingForAppointment.id,
+          apply_insurance: parsed.apply_insurance,
+          items: parsed.items.map((it) => ({
+            ...it,
+            category: it.category ?? ("other" as BillingItemCategory),
+          })),
+        });
+      }
+    }
+
     const gross = round2(
       parsed.items.reduce(
         (sum, item) => sum + item.quantity * item.unit_price,
@@ -441,6 +491,7 @@ export async function createInvoice(
           clinic_id: tenant.clinicId,
           branch_id: tenant.branchId ?? null,
           patient_id: parsed.patient_id,
+          appointment_id: parsed.appointment_id ?? null,
           created_by: tenant.profileId,
           invoice_type: parsed.invoice_type || "visit",
           invoice_number: `INV-${invoiceId.slice(0, 8).toUpperCase()}`,
@@ -540,6 +591,7 @@ export async function createInvoice(
     );
 
     revalidateBillingPages();
+    revalidatePath(`/doctor/patients/${parsed.patient_id}`);
 
     return {
       success: true,
@@ -549,6 +601,12 @@ export async function createInvoice(
       net: round2(gross - outcome.deduction),
     };
   } catch (error) {
+    if ((error as { code?: string })?.code === "P2002") {
+      return {
+        error:
+          "An active invoice already exists for this appointment. Please edit the existing invoice instead.",
+      };
+    }
     return {
       error:
         error instanceof Error && error.message
@@ -692,6 +750,9 @@ export async function markInvoiceAsPaid(
     );
 
     revalidateBillingPages();
+    if (existing.patient_id) {
+      revalidatePath(`/doctor/patients/${existing.patient_id}`);
+    }
 
     return {
       success: true,
@@ -923,6 +984,9 @@ export async function updateInvoiceItems(
     );
 
     revalidateBillingPages();
+    if (existing.patient_id) {
+      revalidatePath(`/doctor/patients/${existing.patient_id}`);
+    }
 
     return {
       success: true,
