@@ -11,6 +11,8 @@ import { InviteToPortalButton } from "@/components/patients/invite-to-portal-but
 import { PatientDetailsDialog } from "@/components/patients/patient-details-dialog";
 import { DataTable } from "@/components/ui/data-table";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { ColumnDef } from "@tanstack/react-table";
 import { Eye, Users } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -27,10 +29,11 @@ export default function PatientsPage() {
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(
     null,
   );
+  const [statusFilter, setStatusFilter] = useState<"active" | "archived" | "all">("active");
 
   const { data: patients = [], refetch } = useQuery({
-    queryKey: ["patients"],
-    queryFn: () => getPatients(),
+    queryKey: ["patients", statusFilter],
+    queryFn: () => getPatients(undefined, { status: statusFilter }),
   });
 
   const handleInvited = useCallback(
@@ -51,6 +54,15 @@ export default function PatientsPage() {
   const columns = useMemo<ColumnDef<PatientRow>[]>(
     () => [
       {
+        accessorKey: "patient_number",
+        header: t("colPatientNumber"),
+        cell: ({ row }) => (
+          <Badge variant="outline" className="font-mono text-xs">
+            {row.original.patient_number || "—"}
+          </Badge>
+        ),
+      },
+      {
         accessorKey: "first_name",
         header: t("colName"),
         cell: ({ row }) => (
@@ -67,6 +79,13 @@ export default function PatientsPage() {
               </p>
             </div>
           </div>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: t("colStatus"),
+        cell: ({ row }) => (
+          <StatusBadge status={row.original.status ?? "active"} />
         ),
       },
       {
@@ -141,6 +160,26 @@ export default function PatientsPage() {
         />
       </div>
 
+      <div className="flex items-center gap-2">
+        {(
+          [
+            { key: "active", label: t("filterActive") },
+            { key: "archived", label: t("filterArchived") },
+            { key: "all", label: t("filterAll") },
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.key}
+            type="button"
+            size="sm"
+            variant={statusFilter === tab.key ? "default" : "outline"}
+            onClick={() => setStatusFilter(tab.key)}
+          >
+            {tab.label}
+          </Button>
+        ))}
+      </div>
+
       <DataTable
         columns={columns}
         data={patients as PatientRow[]}
@@ -157,6 +196,9 @@ export default function PatientsPage() {
         }}
         onInvited={handleInvited}
         onPasswordGenerated={setTempPasswordInfo}
+        onUpdated={() => {
+          void refetch();
+        }}
       />
       <TempPasswordDialog
         info={tempPasswordInfo}

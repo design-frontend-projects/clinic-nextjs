@@ -38,6 +38,11 @@ model profiles {
   medical_files                                          medical_files[]
   medical_records                                        medical_records[]
   patients                                               patients[]
+  registered_patients                                    patients[]               @relation("patient_registered_by")
+  archived_patients                                      patients[]               @relation("patient_archived_by")
+  recorded_patient_allergies                             patient_allergies[]
+  recorded_patient_conditions                            patient_conditions[]
+  recorded_patient_guardians                             patient_guardians[]
   pharmacy_sales                                         pharmacy_sales[]
   prescription_dispenses                                 prescription_dispenses[]
   prescriptions                                          prescriptions[]
@@ -62,40 +67,177 @@ model profiles {
 }
 
 model patients {
-  id                     String                   @id @default(uuid()) @db.Uuid
-  clinic_id              String                   @db.Uuid
-  branch_id              String?                  @db.Uuid
-  first_name             String?
-  last_name              String?
-  gender                 Gender?
-  date_of_birth          DateTime?                @db.Date
-  phone                  String?
-  email                  String?
-  address                String?
-  created_at             DateTime                 @default(now())
-  profile_id             String?                  @db.Uuid
-  deleted_at             DateTime?
-  updated_at             DateTime                 @default(now()) @updatedAt
-  appointment_reviews    appointment_reviews[]
-  appointments           appointments[]
-  encounters             encounters[]
-  file_storage           file_storage[]
-  insurance_claims       insurance_claims[]
-  invoices               invoices[]
-  lab_orders             lab_orders[]
-  medical_files          medical_files[]
-  medical_records        medical_records[]
-  patient_insurances     patient_insurances[]
-  branches               branches?                @relation(fields: [branch_id], references: [id])
-  clinics                clinics                  @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
-  profiles               profiles?                @relation(fields: [profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  pharmacy_sales         pharmacy_sales[]
-  prescription_dispenses prescription_dispenses[]
-  prescriptions          prescriptions[]
-  patient_body_charts    patient_body_charts[]
+  id                             String                   @id @default(uuid()) @db.Uuid
+  clinic_id                      String                   @db.Uuid
+  branch_id                      String?                  @db.Uuid
+  patient_number                 String                   @default("") @db.VarChar(32)
+  first_name                     String?
+  middle_name                    String?
+  last_name                      String?
+  preferred_name                 String?
+  gender                         Gender?
+  date_of_birth                  DateTime?                @db.Date
+  national_id                    String?                  @db.VarChar(64)
+  nationality                    String?                  @db.VarChar(64)
+  marital_status                 String?                  @db.VarChar(32)
+  occupation                     String?
+  blood_type                     String?                  @db.VarChar(8)
+  phone                          String?
+  secondary_phone                String?
+  email                          String?
+  address                        String?
+  preferred_contact_method       String?                  @default("phone") @db.VarChar(24)
+  preferred_language             String?                  @default("en") @db.VarChar(16)
+  phone_verified                 Boolean                  @default(false)
+  email_verified                 Boolean                  @default(false)
+  country                        String?                  @db.VarChar(64)
+  state_governorate              String?                  @db.VarChar(128)
+  city                           String?                  @db.VarChar(128)
+  district                       String?                  @db.VarChar(128)
+  street                         String?
+  building_number                String?                  @db.VarChar(64)
+  apartment_unit                 String?                  @db.VarChar(64)
+  postal_code                    String?                  @db.VarChar(32)
+  address_notes                  String?
+  emergency_contact_name         String?
+  emergency_contact_relationship String?                  @db.VarChar(64)
+  emergency_contact_phone        String?
+  emergency_contact_alt_phone    String?
+  emergency_contact_notes        String?
+  status                         String                   @default("active") @db.VarChar(24)
+  registration_source            String                   @default("staff") @db.VarChar(32)
+  registered_by                  String?                  @db.Uuid
+  registered_at                  DateTime                 @default(now()) @db.Timestamptz(6)
+  archived_at                    DateTime?                @db.Timestamptz(6)
+  archived_by                    String?                  @db.Uuid
+  deceased_at                    DateTime?                @db.Timestamptz(6)
+  created_at                     DateTime                 @default(now())
+  profile_id                     String?                  @db.Uuid
+  deleted_at                     DateTime?
+  updated_at                     DateTime                 @default(now()) @updatedAt
+  appointment_reviews            appointment_reviews[]
+  appointments                   appointments[]
+  encounters                     encounters[]
+  file_storage                   file_storage[]
+  insurance_claims               insurance_claims[]
+  invoices                       invoices[]
+  lab_orders                     lab_orders[]
+  medical_files                  medical_files[]
+  medical_records                medical_records[]
+  patient_insurances             patient_insurances[]
+  patient_allergies              patient_allergies[]
+  patient_conditions             patient_conditions[]
+  patient_guardians              patient_guardians[]
+  branches                       branches?                @relation(fields: [branch_id], references: [id])
+  clinics                        clinics                  @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  profiles                       profiles?                @relation(fields: [profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  registered_by_profile          profiles?                @relation("patient_registered_by", fields: [registered_by], references: [id], onDelete: SetNull)
+  archived_by_profile            profiles?                @relation("patient_archived_by", fields: [archived_by], references: [id], onDelete: SetNull)
+  pharmacy_sales                 pharmacy_sales[]
+  prescription_dispenses         prescription_dispenses[]
+  prescriptions                  prescriptions[]
+  patient_body_charts            patient_body_charts[]
 
+  @@unique([clinic_id, id], map: "patients_clinic_id_id_key")
+  @@unique([clinic_id, patient_number], map: "patients_clinic_id_patient_number_key")
   @@index([clinic_id])
   @@index([clinic_id, updated_at, id])
+  @@index([clinic_id, phone])
+}
+
+model document_sequences {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id      String    @db.Uuid
+  document_type  String
+  prefix         String    @default("")
+  padding        Int       @default(5)
+  reset_period   String    @default("never")
+  period_key     String    @default("")
+  include_period Boolean   @default(true)
+  current_value  BigInt    @default(0)
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at     DateTime? @db.Timestamptz(6)
+  created_by     String?   @db.Uuid
+  updated_by     String?   @db.Uuid
+  clinics        clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, document_type, period_key], map: "document_sequences_tenant_type_period_key")
+  @@index([tenant_id, document_type], map: "idx_document_sequences_tenant")
+}
+
+model patient_allergies {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id       String    @db.Uuid
+  patient_id      String    @db.Uuid
+  allergen        String
+  allergy_type    String    @default("drug") @db.VarChar(32)
+  severity        String    @default("moderate") @db.VarChar(24)
+  reaction        String?
+  clinical_status String    @default("active") @db.VarChar(24)
+  onset_date      DateTime? @db.Date
+  notes           String?
+  recorded_by     String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime? @db.Timestamptz(6)
+  clinics         clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients        patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_allergies_clinic_patient_fk")
+  recorder        profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
+}
+
+model patient_conditions {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id           String    @db.Uuid
+  patient_id          String    @db.Uuid
+  code                String?   @db.VarChar(32)
+  code_system         String?   @default("ICD-10") @db.VarChar(32)
+  name                String
+  category            String    @default("chronic") @db.VarChar(32)
+  clinical_status     String    @default("active") @db.VarChar(24)
+  verification_status String    @default("confirmed") @db.VarChar(24)
+  severity            String?   @db.VarChar(24)
+  onset_date          DateTime? @db.Date
+  resolved_date       DateTime? @db.Date
+  notes               String?
+  recorded_by         String?   @db.Uuid
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at          DateTime? @db.Timestamptz(6)
+  clinics             clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients            patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_conditions_clinic_patient_fk")
+  recorder            profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
+}
+
+model patient_guardians {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id            String    @db.Uuid
+  patient_id           String    @db.Uuid
+  full_name            String
+  relationship         String    @db.VarChar(64)
+  phone                String
+  alt_phone            String?
+  email                String?
+  national_id          String?   @db.VarChar(64)
+  is_primary           Boolean   @default(false)
+  is_emergency_contact Boolean   @default(true)
+  is_legal_guardian    Boolean   @default(true)
+  address              String?
+  notes                String?
+  recorded_by          String?   @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime? @db.Timestamptz(6)
+  clinics              clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients             patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_guardians_clinic_patient_fk")
+  recorder             profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
 }
 
 model appointments {
@@ -633,6 +775,10 @@ model clinics {
   medication_batches      medication_batches[]
   medications             medications[]
   patient_insurances      patient_insurances[]
+  patient_allergies       patient_allergies[]
+  patient_conditions      patient_conditions[]
+  patient_guardians       patient_guardians[]
+  document_sequences      document_sequences[]
   patients                patients[]
   pharmacy_inventory      pharmacy_inventory[]
   pharmacy_sales          pharmacy_sales[]

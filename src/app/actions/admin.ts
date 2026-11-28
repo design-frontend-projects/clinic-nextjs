@@ -5,6 +5,7 @@ import { requireTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { findClinicDuplicate, duplicateMessage } from "@/lib/user-creation";
+import { logClinicalAudit } from "@/lib/clinical-audit";
 import { type CreateAppointmentWithPatientData } from "@/types/appointment.types";
 import {
   createPatientSchema,
@@ -88,28 +89,74 @@ export async function getDashboardStats() {
   };
 }
 
-export async function getPatients(search?: string) {
+export async function getPatients(
+  search?: string,
+  options?: { status?: string; includeArchived?: boolean },
+) {
   const tenant = await requireTenantInfo();
+  await requirePermission("patient.read");
+
+  const statusFilter = options?.status;
+  const includeArchived = options?.includeArchived ?? false;
+
+  const branchScope =
+    tenant.branchId && tenant.branchLocked
+      ? { branch_id: tenant.branchId }
+      : {};
 
   const patients = await prisma.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
+      ...branchScope,
+      ...(statusFilter && statusFilter !== "all"
+        ? { status: statusFilter }
+        : includeArchived
+          ? {}
+          : { status: { not: "archived" } }),
       ...(search
         ? {
             OR: [
+              { patient_number: { contains: search, mode: "insensitive" } },
               { first_name: { contains: search, mode: "insensitive" } },
+              { middle_name: { contains: search, mode: "insensitive" } },
               { last_name: { contains: search, mode: "insensitive" } },
+              { preferred_name: { contains: search, mode: "insensitive" } },
               { email: { contains: search, mode: "insensitive" } },
               { phone: { contains: search, mode: "insensitive" } },
+              { national_id: { contains: search, mode: "insensitive" } },
             ],
           }
         : {}),
     },
     orderBy: { created_at: "desc" },
-    take: 100,
+    take: 150,
   });
 
   return patients;
+}
+
+function buildDisplayAddress(input: {
+  address?: string | null;
+  building_number?: string | null;
+  street?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state_governorate?: string | null;
+  country?: string | null;
+}): string | null {
+  const explicit = input.address?.trim();
+  if (explicit) return explicit;
+  const parts = [
+    input.building_number,
+    input.street,
+    input.district,
+    input.city,
+    input.state_governorate,
+    input.country,
+  ]
+    .map((p) => p?.trim())
+    .filter((p): p is string => Boolean(p));
+  return parts.length > 0 ? parts.join(", ") : null;
 }
 
 export async function createPatient(
@@ -138,6 +185,8 @@ export async function createPatient(
       return { error: duplicateMessage(duplicate) };
     }
 
+    const displayAddress = buildDisplayAddress(input);
+
     const patient = await prisma.patients.create({
       data: {
         clinic_id: tenant.clinicId,
@@ -148,7 +197,69 @@ export async function createPatient(
         phone: input.phone || null,
         gender: input.gender,
         date_of_birth: input.date_of_birth ? new Date(input.date_of_birth) : null,
-        address: input.address || null,
+        address: displayAddress,
+        ...(input.middle_name ? { middle_name: input.middle_name } : {}),
+        ...(input.preferred_name ? { preferred_name: input.preferred_name } : {}),
+        ...(input.national_id ? { national_id: input.national_id } : {}),
+        ...(input.nationality ? { nationality: input.nationality } : {}),
+        ...(input.marital_status ? { marital_status: input.marital_status } : {}),
+        ...(input.occupation ? { occupation: input.occupation } : {}),
+        ...(input.blood_type ? { blood_type: input.blood_type } : {}),
+        ...(input.secondary_phone ? { secondary_phone: input.secondary_phone } : {}),
+        ...(input.preferred_contact_method
+          ? { preferred_contact_method: input.preferred_contact_method }
+          : {}),
+        ...(input.preferred_language
+          ? { preferred_language: input.preferred_language }
+          : {}),
+        ...(input.country ? { country: input.country } : {}),
+        ...(input.state_governorate
+          ? { state_governorate: input.state_governorate }
+          : {}),
+        ...(input.city ? { city: input.city } : {}),
+        ...(input.district ? { district: input.district } : {}),
+        ...(input.street ? { street: input.street } : {}),
+        ...(input.building_number
+          ? { building_number: input.building_number }
+          : {}),
+        ...(input.apartment_unit ? { apartment_unit: input.apartment_unit } : {}),
+        ...(input.postal_code ? { postal_code: input.postal_code } : {}),
+        ...(input.address_notes ? { address_notes: input.address_notes } : {}),
+        ...(input.emergency_contact_name
+          ? { emergency_contact_name: input.emergency_contact_name }
+          : {}),
+        ...(input.emergency_contact_relationship
+          ? {
+              emergency_contact_relationship:
+                input.emergency_contact_relationship,
+            }
+          : {}),
+        ...(input.emergency_contact_phone
+          ? { emergency_contact_phone: input.emergency_contact_phone }
+          : {}),
+        ...(input.emergency_contact_alt_phone
+          ? { emergency_contact_alt_phone: input.emergency_contact_alt_phone }
+          : {}),
+        ...(input.emergency_contact_notes
+          ? { emergency_contact_notes: input.emergency_contact_notes }
+          : {}),
+        registered_by: tenant.profileId,
+        registration_source: input.registration_source || "staff",
+      },
+    });
+
+    await logClinicalAudit({
+      clinicId: tenant.clinicId,
+      actorId: tenant.profileId,
+      actorEmail: tenant.email,
+      action: "patient.created",
+      entityType: "patient",
+      entityId: patient.id,
+      newValues: {
+        patient_number: patient.patient_number,
+        first_name: patient.first_name,
+        last_name: patient.last_name,
+        branch_id: patient.branch_id,
       },
     });
 

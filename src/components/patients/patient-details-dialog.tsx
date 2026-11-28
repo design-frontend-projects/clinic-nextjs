@@ -8,6 +8,8 @@ import { differenceInYears, format } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
+  Archive,
+  ArchiveRestore,
   Calendar,
   Check,
   Clock,
@@ -15,12 +17,17 @@ import {
   Eye,
   EyeOff,
   FileText,
+  HeartPulse,
+  History,
   KeyRound,
   Lock,
   Mail,
   MapPin,
+  Pencil,
   Phone,
+  PhoneCall,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -29,15 +36,23 @@ import {
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
+  archivePatient,
   canManagePatientPasswords,
   getPatientOverview,
   resetPatientPassword,
+  restorePatient,
   setPatientPassword,
 } from "@/app/actions/patient";
 import { getPatientBodyCharts } from "@/app/actions/body-chart";
 import { BodyChartStudio } from "@/components/body-chart/body-chart-studio";
 import type { TempPasswordInfo } from "@/components/admin/temp-password-dialog";
+import { EditPatientDialog } from "@/components/patients/edit-patient-dialog";
 import { InviteToPortalButton } from "@/components/patients/invite-to-portal-button";
+import {
+  PatientAllergiesAndConditionsPanel,
+  PatientGuardiansPanel,
+} from "@/components/patients/patient-clinical-lists";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,9 +89,17 @@ export interface PatientDetailsDialogProps {
   onOpenChange: (open: boolean) => void;
   onInvited: (info: TempPasswordInfo) => void;
   onPasswordGenerated: (info: TempPasswordInfo) => void;
+  onUpdated?: () => void;
 }
 
-type DetailsTab = "overview" | "visits" | "bodyChart" | "account";
+type DetailsTab =
+  | "overview"
+  | "visits"
+  | "clinical"
+  | "guardians"
+  | "bodyChart"
+  | "account"
+  | "audit";
 
 function getInitials(firstName?: string | null, lastName?: string | null): string {
   const first = firstName?.trim().charAt(0) ?? "";
@@ -105,12 +128,15 @@ export function PatientDetailsDialog({
   onOpenChange,
   onInvited,
   onPasswordGenerated,
+  onUpdated,
 }: PatientDetailsDialogProps) {
   const t = useTranslations("patients.details");
   const tGender = useTranslations("enums.gender");
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<DetailsTab>("overview");
+  const [editOpen, setEditOpen] = useState(false);
+  const [isArchiving, startArchiveTransition] = useTransition();
   const [copiedField, setCopiedField] = useState<"phone" | "email" | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -184,6 +210,32 @@ export function PatientDetailsDialog({
     overviewQuery.data?.portal.hasAccount ?? displayPatient?.profile_id,
   );
   const canManagePasswords = Boolean(canManageQuery.data);
+  const permissions = overviewQuery.data?.permissions;
+  const isArchived = (displayPatient?.status ?? "active") === "archived";
+
+  const refreshPatientOverview = () => {
+    if (patientId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["patient-overview", patientId],
+      });
+    }
+    onUpdated?.();
+  };
+
+  const handleArchiveToggle = () => {
+    if (!displayPatient) return;
+    startArchiveTransition(async () => {
+      const result = isArchived
+        ? await restorePatient(displayPatient.id)
+        : await archivePatient(displayPatient.id);
+      if ("error" in result) {
+        toast.error(result.error || t("archiveFailed"));
+        return;
+      }
+      toast.success(isArchived ? t("restoreSuccess") : t("archiveSuccess"));
+      refreshPatientOverview();
+    });
+  };
 
   const visits = useMemo(() => {
     const overview = overviewQuery.data;
@@ -283,7 +335,7 @@ export function PatientDetailsDialog({
       <DialogContent
         className={cn(
           "flex max-h-[92dvh] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden p-0 transition-all",
-          activeTab === "bodyChart" ? "sm:max-w-5xl" : "sm:max-w-2xl",
+          activeTab === "bodyChart" ? "sm:max-w-5xl" : "sm:max-w-3xl",
         )}
       >
         {/* Creative Gradient Profile Header */}
@@ -299,9 +351,17 @@ export function PatientDetailsDialog({
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 space-y-1">
-                <DialogTitle className="truncate text-lg sm:text-xl">
-                  {fullName}
-                </DialogTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="truncate text-lg sm:text-xl">
+                    {fullName}
+                  </DialogTitle>
+                  {displayPatient?.patient_number && (
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {displayPatient.patient_number}
+                    </Badge>
+                  )}
+                  <StatusBadge status={displayPatient?.status ?? "active"} />
+                </div>
                 <DialogDescription className="truncate text-xs sm:text-sm">
                   {displayPatient?.email ||
                     displayPatient?.phone ||
@@ -318,6 +378,11 @@ export function PatientDetailsDialog({
                       {tGender(displayPatient.gender.toLowerCase())}
                     </Badge>
                   )}
+                  {displayPatient?.blood_type && (
+                    <Badge variant="outline" className="font-mono text-xs">
+                      {displayPatient.blood_type}
+                    </Badge>
+                  )}
                   <Badge
                     variant={hasPortal ? "info" : "default"}
                     className={cn(
@@ -332,8 +397,60 @@ export function PatientDetailsDialog({
               </div>
             </div>
 
-            {/* Quick Stat Pills */}
-            <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+            {/* Quick Stat Pills & Actions */}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
+              {permissions?.canUpdate && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditOpen(true)}
+                >
+                  <Pencil className="me-1.5 h-3.5 w-3.5" />
+                  {t("editPatient")}
+                </Button>
+              )}
+              {isArchived && permissions?.canRestore && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isArchiving}
+                  onClick={handleArchiveToggle}
+                >
+                  <ArchiveRestore className="me-1.5 h-3.5 w-3.5" />
+                  {t("restorePatient")}
+                </Button>
+              )}
+              {!isArchived && permissions?.canArchive && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isArchiving}
+                    >
+                      <Archive className="me-1.5 h-3.5 w-3.5" />
+                      {t("archivePatient")}
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t("archiveConfirmTitle")}</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t("archiveConfirmDesc", { name: fullName })}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+                      <AlertDialogAction onClick={handleArchiveToggle}>
+                        {t("archivePatient")}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
               <div className="rounded-lg border border-hairline bg-surface/80 px-3 py-1.5 text-center">
                 <p className="text-[11px] font-medium text-muted-foreground">
                   {t("appointmentsCount")}
@@ -364,23 +481,35 @@ export function PatientDetailsDialog({
           onValueChange={(v) => setActiveTab(v as DetailsTab)}
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
-          <div className="border-b border-hairline bg-surface px-5 py-2.5 sm:px-6">
-            <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="overview" className="gap-1.5">
+          <div className="overflow-x-auto border-b border-hairline bg-surface px-5 py-2.5 sm:px-6">
+            <TabsList className="inline-flex w-max min-w-full justify-start sm:grid sm:w-full sm:grid-cols-7">
+              <TabsTrigger value="overview" className="gap-1.5 text-xs">
                 <User className="h-3.5 w-3.5" />
                 <span>{t("tabs.overview")}</span>
               </TabsTrigger>
-              <TabsTrigger value="visits" className="gap-1.5">
+              <TabsTrigger value="clinical" className="gap-1.5 text-xs">
+                <HeartPulse className="h-3.5 w-3.5" />
+                <span>{t("tabs.clinical")}</span>
+              </TabsTrigger>
+              <TabsTrigger value="guardians" className="gap-1.5 text-xs">
+                <Shield className="h-3.5 w-3.5" />
+                <span>{t("tabs.guardians")}</span>
+              </TabsTrigger>
+              <TabsTrigger value="visits" className="gap-1.5 text-xs">
                 <Stethoscope className="h-3.5 w-3.5" />
                 <span>{t("tabs.visits")}</span>
               </TabsTrigger>
-              <TabsTrigger value="bodyChart" className="gap-1.5">
+              <TabsTrigger value="bodyChart" className="gap-1.5 text-xs">
                 <Activity className="h-3.5 w-3.5" />
                 <span>{t("tabs.bodyChart")}</span>
               </TabsTrigger>
-              <TabsTrigger value="account" className="gap-1.5">
+              <TabsTrigger value="account" className="gap-1.5 text-xs">
                 <KeyRound className="h-3.5 w-3.5" />
                 <span>{t("tabs.account")}</span>
+              </TabsTrigger>
+              <TabsTrigger value="audit" className="gap-1.5 text-xs">
+                <History className="h-3.5 w-3.5" />
+                <span>{t("tabs.audit")}</span>
               </TabsTrigger>
             </TabsList>
           </div>
@@ -431,6 +560,24 @@ export function PatientDetailsDialog({
                         </p>
                         <p className="text-sm font-medium">
                           {registeredFormatted || t("notProvided")}
+                        </p>
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs text-muted-foreground">{t("nationalId")}</p>
+                        <p dir="ltr" className="text-sm font-mono font-medium">
+                          {displayPatient?.national_id || t("notProvided")}
+                        </p>
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs text-muted-foreground">{t("bloodType")}</p>
+                        <p className="text-sm font-medium">
+                          {displayPatient?.blood_type || t("notProvided")}
+                        </p>
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs text-muted-foreground">{t("nationality")}</p>
+                        <p className="text-sm font-medium">
+                          {displayPatient?.nationality || t("notProvided")}
                         </p>
                       </div>
                     </div>
@@ -515,6 +662,61 @@ export function PatientDetailsDialog({
                       </div>
                     </div>
                   </div>
+
+                  {/* Emergency Contact Card */}
+                  <div className="space-y-3 rounded-(--radius-card) border border-hairline bg-canvas-soft/60 p-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <PhoneCall className="h-3.5 w-3.5 text-primary" />
+                      <span>{t("emergencyTitle")}</span>
+                    </div>
+                    {displayPatient?.emergency_contact_name ||
+                    displayPatient?.emergency_contact_phone ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div>
+                          <p className="text-xs text-muted-foreground">{t("emergencyTitle")}</p>
+                          <p className="text-sm font-medium">
+                            {displayPatient.emergency_contact_name || t("notProvided")}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">{t("gender")}</p>
+                          <p className="text-sm font-medium">
+                            {displayPatient.emergency_contact_relationship || t("notProvided")}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">{t("phone")}</p>
+                          <p dir="ltr" className="text-sm font-medium tabular-nums">
+                            {displayPatient.emergency_contact_phone || t("notProvided")}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {t("noEmergency")}
+                      </p>
+                    )}
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="clinical" className="mt-0 space-y-4">
+                  <PatientAllergiesAndConditionsPanel
+                    patientId={displayPatient?.id ?? patient.id}
+                    allergies={overviewQuery.data?.allergies ?? []}
+                    conditions={overviewQuery.data?.conditions ?? []}
+                    canManageAllergies={Boolean(permissions?.canManageAllergies)}
+                    canManageConditions={Boolean(permissions?.canManageConditions)}
+                    onChanged={refreshPatientOverview}
+                  />
+                </TabsContent>
+
+                <TabsContent value="guardians" className="mt-0 space-y-4">
+                  <PatientGuardiansPanel
+                    patientId={displayPatient?.id ?? patient.id}
+                    guardians={overviewQuery.data?.guardians ?? []}
+                    canManageGuardians={Boolean(permissions?.canManageGuardians)}
+                    onChanged={refreshPatientOverview}
+                  />
                 </TabsContent>
 
                 <TabsContent value="visits" className="mt-0 space-y-3">
@@ -861,10 +1063,52 @@ export function PatientDetailsDialog({
                     </>
                   )}
                 </TabsContent>
+
+                <TabsContent value="audit" className="mt-0 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <History className="h-3.5 w-3.5 text-primary" />
+                    <span>{t("auditTitle")}</span>
+                  </div>
+                  {(overviewQuery.data?.auditLogs ?? []).length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {t("noAuditLogs")}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(overviewQuery.data?.auditLogs ?? []).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="rounded-md border border-hairline bg-canvas-soft/60 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-foreground">
+                              {entry.action}
+                            </span>
+                            <span className="text-muted-foreground tabular-nums">
+                              {safeFormatDate(entry.created_at, "MMM d, yyyy · HH:mm")}
+                            </span>
+                          </div>
+                          {entry.actor_email && (
+                            <p className="mt-0.5 text-muted-foreground">
+                              {entry.actor_email}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </TabsContent>
               </motion.div>
             </AnimatePresence>
           </div>
         </Tabs>
+
+        <EditPatientDialog
+          patient={displayPatient ?? patient}
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          onUpdated={() => refreshPatientOverview()}
+        />
       </DialogContent>
     </Dialog>
   );

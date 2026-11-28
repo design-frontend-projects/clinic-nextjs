@@ -83,6 +83,7 @@ describe("prisma client schema cache validation", () => {
       billing_catalog_items: {},
       clinic_branches: {},
       patient_body_charts: {},
+      patient_allergies: {},
       _runtimeDataModel: {
         models: {
           insurance_providers: {

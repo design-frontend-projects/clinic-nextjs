@@ -33,6 +33,7 @@ export type StatusVariant =
   | "low_stock"
   | "expired"
   | "archived"
+  | "deceased"
   | "past_due"
   | "stopped";
 
@@ -158,6 +159,10 @@ export const statusConfig: Record<
   },
   archived: {
     label: "Archived",
+    className: "bg-muted text-muted-foreground",
+  },
+  deceased: {
+    label: "Deceased",
     className: "bg-muted text-muted-foreground",
   },
   past_due: {

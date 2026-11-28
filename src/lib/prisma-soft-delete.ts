@@ -30,6 +30,9 @@ export const SOFT_DELETE_MODELS: ReadonlySet<string> = new Set(
     "prescriptions",
     "prescription_items",
     "patient_body_charts",
+    "patient_allergies",
+    "patient_conditions",
+    "patient_guardians",
   ].map((m) => m.toLowerCase()),
 );
 

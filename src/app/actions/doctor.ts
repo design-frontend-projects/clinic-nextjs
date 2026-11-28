@@ -646,6 +646,7 @@ export async function getDoctorPatients(search?: string) {
       ...(search
         ? {
             OR: [
+              { patient_number: { contains: search, mode: "insensitive" } },
               { first_name: { contains: search, mode: "insensitive" } },
               { last_name: { contains: search, mode: "insensitive" } },
               { phone: { contains: search, mode: "insensitive" } },
@@ -676,6 +677,7 @@ export async function getDoctorPatients(search?: string) {
     const latestAppt = p.appointments[0];
     return {
       id: p.id,
+      patient_number: p.patient_number,
       name: `${p.first_name || ""} ${p.last_name || ""}`.trim() || "Unnamed Patient",
       gender: p.gender,
       dob: p.date_of_birth ? p.date_of_birth.toISOString() : null,

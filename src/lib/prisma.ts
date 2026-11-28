@@ -182,6 +182,7 @@ export function hasCurrentSchema(client: PrismaClient | undefined): client is Pr
   if (!("billing_catalog_items" in runtime)) return false;
   if (!("clinic_branches" in runtime)) return false;
   if (!("patient_body_charts" in runtime)) return false;
+  if (!("patient_allergies" in runtime)) return false;
   const clinicFields = runtime._runtimeDataModel?.models?.clinics?.fields;
   if (
     Array.isArray(clinicFields) &&

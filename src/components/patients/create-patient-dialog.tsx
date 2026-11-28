@@ -5,13 +5,15 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { differenceInYears, format, parse } from "date-fns";
 import { useTranslations } from "next-intl";
-import { MapPin, Phone, Plus, User, UserPlus } from "lucide-react";
+import { ChevronDown, ChevronUp, MapPin, Phone, Plus, User, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { createPatient } from "@/app/actions/admin";
 import { usePermission } from "@/features/rbac/hooks/useAuthorization";
 import {
   buildPatientFormSchema,
+  patientBloodTypeEnum,
   type CreatePatientInput,
+  type PatientBloodType,
   type PatientGender,
 } from "@/types/patient.types";
 import { Badge } from "@/components/ui/badge";
@@ -42,12 +44,30 @@ export interface CreatePatientDialogProps {
 
 const DEFAULT_VALUES: CreatePatientInput = {
   first_name: "",
+  middle_name: "",
   last_name: "",
+  preferred_name: "",
+  national_id: "",
+  nationality: "",
+  marital_status: "",
+  occupation: "",
+  blood_type: undefined,
   email: "",
   phone: "",
+  secondary_phone: "",
+  preferred_contact_method: "phone",
+  preferred_language: "en",
   gender: undefined,
   date_of_birth: "",
   address: "",
+  city: "",
+  district: "",
+  street: "",
+  building_number: "",
+  postal_code: "",
+  emergency_contact_name: "",
+  emergency_contact_relationship: "",
+  emergency_contact_phone: "",
 };
 
 /**
@@ -60,6 +80,7 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
   const t = useTranslations("patients.createModal");
   const tCommon = useTranslations("common");
   const [open, setOpen] = useState(false);
+  const [showExtended, setShowExtended] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -344,6 +365,145 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
                   </p>
                 )}
               </div>
+            </div>
+
+            {/* Optional Extended Demographics, Structured Address & Emergency Contact */}
+            <div className="space-y-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-between border border-dashed border-hairline text-xs text-muted-foreground"
+                onClick={() => setShowExtended((v) => !v)}
+              >
+                <span>{showExtended ? t("hideExtended") : t("showExtended")}</span>
+                {showExtended ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </Button>
+
+              {showExtended && (
+                <div className="space-y-4 rounded-(--radius-card) border border-hairline bg-canvas-soft/60 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-middle-name">{t("middleName")}</Label>
+                      <Input
+                        id="patient-middle-name"
+                        {...form.register("middle_name")}
+                        placeholder={t("middleNamePlaceholder")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-preferred-name">{t("preferredName")}</Label>
+                      <Input
+                        id="patient-preferred-name"
+                        {...form.register("preferred_name")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-national-id">{t("nationalId")}</Label>
+                      <Input
+                        id="patient-national-id"
+                        dir="ltr"
+                        {...form.register("national_id")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-blood-type">{t("bloodType")}</Label>
+                      <Select
+                        value={form.watch("blood_type") ?? ""}
+                        onValueChange={(value) =>
+                          form.setValue(
+                            "blood_type",
+                            value ? (value as PatientBloodType) : undefined,
+                          )
+                        }
+                      >
+                        <SelectTrigger id="patient-blood-type" className="w-full">
+                          <SelectValue placeholder={t("bloodTypePlaceholder")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {patientBloodTypeEnum.options.map((bt) => (
+                            <SelectItem key={bt} value={bt}>
+                              {bt}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-nationality">{t("nationality")}</Label>
+                      <Input id="patient-nationality" {...form.register("nationality")} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-occupation">{t("occupation")}</Label>
+                      <Input id="patient-occupation" {...form.register("occupation")} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-secondary-phone">{t("secondaryPhone")}</Label>
+                      <Input
+                        id="patient-secondary-phone"
+                        dir="ltr"
+                        {...form.register("secondary_phone")}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-marital-status">{t("maritalStatus")}</Label>
+                      <Input
+                        id="patient-marital-status"
+                        {...form.register("marital_status")}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-city">{t("city")}</Label>
+                      <Input id="patient-city" {...form.register("city")} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-district">{t("district")}</Label>
+                      <Input id="patient-district" {...form.register("district")} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="patient-street">{t("street")}</Label>
+                      <Input id="patient-street" {...form.register("street")} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-hairline pt-3">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t("emergencyTitle")}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="patient-ec-name">{t("emergencyName")}</Label>
+                        <Input
+                          id="patient-ec-name"
+                          {...form.register("emergency_contact_name")}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="patient-ec-rel">{t("emergencyRelationship")}</Label>
+                        <Input
+                          id="patient-ec-rel"
+                          {...form.register("emergency_contact_relationship")}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="patient-ec-phone">{t("emergencyPhone")}</Label>
+                        <Input
+                          id="patient-ec-phone"
+                          dir="ltr"
+                          {...form.register("emergency_contact_phone")}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

@@ -11,6 +11,16 @@ import { getTenantInfo } from "@/lib/auth";
  */
 const BYPASS_PROFILE_ROLES = new Set(["owner", "admin", "app_owner"]);
 
+/**
+ * Clinical practitioner actions that a Clinic Admin must NEVER automatically
+ * receive via unconditional role bypass — they require explicit RBAC assignment.
+ */
+export const PRACTITIONER_ONLY_PERMISSIONS = new Set([
+  "encounters.sign",
+  "encounters.close",
+  "encounters.amend",
+]);
+
 export function isBypassRole(role?: string | null): boolean {
   return !!role && BYPASS_PROFILE_ROLES.has(role);
 }
@@ -21,7 +31,10 @@ export async function hasPermission(permissionName: string): Promise<boolean> {
   if (tenant.role === "app_owner") return true;
   if (!tenant.clinicId) return false;
 
-  if (isBypassRole(tenant.role)) return true;
+  const isAdminRestrictedClinical =
+    tenant.role === "admin" && PRACTITIONER_ONLY_PERMISSIONS.has(permissionName);
+
+  if (!isAdminRestrictedClinical && isBypassRole(tenant.role)) return true;
 
   const result = await evaluationService.evaluatePermission(
     tenant.clinicId,
