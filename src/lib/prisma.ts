@@ -84,6 +84,7 @@ const globalForPrisma = globalThis as unknown as {
   prismaBase: PrismaClient | undefined;
   prismaExtended: PrismaClient | undefined;
   prismaSchemaMtime: number | null | undefined;
+  prismaStaleWarnKey: string | undefined;
 };
 
 function createPool(config: PoolConfig): Pool {
@@ -174,6 +175,29 @@ function getGeneratedClientMtime(): number | null {
   } catch {
     return null;
   }
+}
+
+function getSchemaFileMtime(): number | null {
+  try {
+    return statSync(path.join(process.cwd(), "prisma", "schema.prisma")).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns true when `prisma/schema.prisma` has been modified more recently than
+ * the generated `@prisma/client` artifact on disk.
+ */
+export function isGeneratedClientStale(
+  schemaMtimeMs: number | null,
+  generatedMtimeMs: number | null,
+): boolean {
+  return (
+    schemaMtimeMs !== null &&
+    generatedMtimeMs !== null &&
+    schemaMtimeMs > generatedMtimeMs
+  );
 }
 
 export function hasCurrentSchema(client: PrismaClient | undefined): client is PrismaClient {
@@ -301,6 +325,19 @@ function ensureCurrentDevClients(missingProp?: string): {
 
   lastSchemaCheckAt = now;
   const currentMtime = getGeneratedClientMtime();
+  const schemaMtime = getSchemaFileMtime();
+  if (
+    process.env.NODE_ENV !== "test" &&
+    isGeneratedClientStale(schemaMtime, currentMtime)
+  ) {
+    const staleKey = `${schemaMtime}:${currentMtime}`;
+    if (globalForPrisma.prismaStaleWarnKey !== staleKey) {
+      globalForPrisma.prismaStaleWarnKey = staleKey;
+      console.warn(
+        '[prisma] prisma/schema.prisma is newer than the generated @prisma/client. Run "pnpm prisma generate" to avoid schema/column mismatch errors.',
+      );
+    }
+  }
   const mtimeChanged =
     currentMtime !== null && globalForPrisma.prismaSchemaMtime !== currentMtime;
 

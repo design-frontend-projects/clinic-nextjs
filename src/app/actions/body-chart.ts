@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireTenantInfo } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { requireCurrentPatient } from "@/lib/patient-auth";
+import { logClinicalAudit } from "@/lib/clinical-audit";
 import { DOCTOR_PAGE_ROLES } from "@/types/clinic.types";
 import {
   bodyChartDataSchema,
@@ -346,24 +347,22 @@ export async function savePatientBodyChart(
         },
       });
 
-      await tx.audit_logs.create({
-        data: {
-          tenant_id: tenant.clinicId,
-          actor_id: tenant.profileId,
-          actor_email: tenant.email,
-          action: "BODY_CHART_SAVED",
-          entity_type: "patient_body_charts",
-          entity_id: row.id,
-          new_values: {
-            patient_id: data.patientId,
-            diagram_key: data.diagramKey,
-            version: nextVersion,
-            marked_parts_count: Object.keys(normalizedChartData.parts).length,
-          },
-        },
-      });
-
       return row;
+    });
+
+    await logClinicalAudit({
+      clinicId: tenant.clinicId,
+      actorId: tenant.profileId,
+      actorEmail: tenant.email,
+      action: "BODY_CHART_SAVED",
+      entityType: "patient_body_charts",
+      entityId: created.id,
+      newValues: {
+        patient_id: data.patientId,
+        diagram_key: data.diagramKey,
+        version: created.version,
+        marked_parts_count: Object.keys(data.chartData.parts).length,
+      },
     });
 
     revalidatePath(`/doctor/patients/${data.patientId}`);
@@ -427,26 +426,23 @@ export async function deletePatientBodyChart(
       return { error: "Body chart snapshot not found" };
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.patient_body_charts.update({
-        where: { id: existing.id },
-        data: { deleted_at: new Date() },
-      });
-      await tx.audit_logs.create({
-        data: {
-          tenant_id: tenant.clinicId,
-          actor_id: tenant.profileId,
-          actor_email: tenant.email,
-          action: "BODY_CHART_DELETED",
-          entity_type: "patient_body_charts",
-          entity_id: existing.id,
-          old_values: {
-            patient_id: existing.patient_id,
-            diagram_key: existing.diagram_key,
-            version: existing.version,
-          },
-        },
-      });
+    await prisma.patient_body_charts.update({
+      where: { id: existing.id },
+      data: { deleted_at: new Date() },
+    });
+
+    await logClinicalAudit({
+      clinicId: tenant.clinicId,
+      actorId: tenant.profileId,
+      actorEmail: tenant.email,
+      action: "BODY_CHART_DELETED",
+      entityType: "patient_body_charts",
+      entityId: existing.id,
+      oldValues: {
+        patient_id: existing.patient_id,
+        diagram_key: existing.diagram_key,
+        version: existing.version,
+      },
     });
 
     revalidatePath(`/doctor/patients/${existing.patient_id}`);

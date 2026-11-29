@@ -5,6 +5,7 @@ const {
   mockHasPermission,
   mockRequireCurrentPatient,
   mockRevalidatePath,
+  mockLogClinicalAudit,
   mockTx,
   mockPrisma,
 } = vi.hoisted(() => {
@@ -22,6 +23,7 @@ const {
     mockHasPermission: vi.fn(),
     mockRequireCurrentPatient: vi.fn(),
     mockRevalidatePath: vi.fn(),
+    mockLogClinicalAudit: vi.fn(),
     mockTx: tx,
     mockPrisma: {
       patients: { findFirst: vi.fn() },
@@ -48,9 +50,13 @@ vi.mock("@/lib/permissions", () => ({ hasPermission: mockHasPermission }));
 vi.mock("@/lib/patient-auth", () => ({
   requireCurrentPatient: mockRequireCurrentPatient,
 }));
+vi.mock("@/lib/clinical-audit", () => ({
+  logClinicalAudit: mockLogClinicalAudit,
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath }));
 
 import {
+  deletePatientBodyChart,
   getMyBodyCharts,
   getPatientBodyCharts,
   savePatientBodyChart,
@@ -287,7 +293,55 @@ describe("body-chart server actions", () => {
       expect(res.chart.animated_svg).toContain("<svg");
       expect(res.chart.animated_svg).toContain("@keyframes");
     }
-    expect(mockTx.audit_logs.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.audit_logs.create).not.toHaveBeenCalled();
+    expect(mockLogClinicalAudit).toHaveBeenCalledTimes(1);
+    expect(mockLogClinicalAudit).toHaveBeenCalledWith({
+      clinicId: CLINIC_ID,
+      actorId: DOCTOR_ID,
+      actorEmail: "dentist@clinic.com",
+      action: "BODY_CHART_SAVED",
+      entityType: "patient_body_charts",
+      entityId: "55555555-5555-4555-8555-555555555555",
+      newValues: {
+        patient_id: PATIENT_ID,
+        diagram_key: "dentistry",
+        version: 2,
+        marked_parts_count: 1,
+      },
+    });
+  });
+
+  it("soft-deletes a body chart snapshot and records a clinical audit log", async () => {
+    const CHART_ID = "99999999-9999-4999-8999-999999999999";
+    mockPrisma.patient_body_charts.findFirst.mockResolvedValue({
+      id: CHART_ID,
+      patient_id: PATIENT_ID,
+      diagram_key: "dentistry",
+      version: 3,
+    });
+    mockPrisma.patient_body_charts.update.mockResolvedValue({ id: CHART_ID });
+
+    const res = await deletePatientBodyChart(CHART_ID);
+    expect(res).toEqual({ success: true });
+    expect(mockPrisma.patient_body_charts.update).toHaveBeenCalledWith({
+      where: { id: CHART_ID },
+      data: { deleted_at: expect.any(Date) },
+    });
+    expect(mockTx.audit_logs.create).not.toHaveBeenCalled();
+    expect(mockLogClinicalAudit).toHaveBeenCalledTimes(1);
+    expect(mockLogClinicalAudit).toHaveBeenCalledWith({
+      clinicId: CLINIC_ID,
+      actorId: DOCTOR_ID,
+      actorEmail: "dentist@clinic.com",
+      action: "BODY_CHART_DELETED",
+      entityType: "patient_body_charts",
+      entityId: CHART_ID,
+      oldValues: {
+        patient_id: PATIENT_ID,
+        diagram_key: "dentistry",
+        version: 3,
+      },
+    });
   });
 
   it("getMyBodyCharts filters strictly to share_with_patient = true for the current patient", async () => {

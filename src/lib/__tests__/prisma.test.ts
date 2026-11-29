@@ -184,4 +184,15 @@ describe("prisma client schema cache validation", () => {
     expect(typeof prismaBase.clinic_branches.findFirst).toBe("function");
     expect(globalState.prismaBase).not.toBe(staleBase);
   });
+
+  it("detects when prisma/schema.prisma is newer than the generated client", async () => {
+    const { isGeneratedClientStale } = await import("@/lib/prisma");
+
+    expect(isGeneratedClientStale(2000, 1000)).toBe(true);
+    expect(isGeneratedClientStale(1000, 1000)).toBe(false);
+    expect(isGeneratedClientStale(1000, 2000)).toBe(false);
+    expect(isGeneratedClientStale(null, 1000)).toBe(false);
+    expect(isGeneratedClientStale(1000, null)).toBe(false);
+    expect(isGeneratedClientStale(null, null)).toBe(false);
+  });
 });
