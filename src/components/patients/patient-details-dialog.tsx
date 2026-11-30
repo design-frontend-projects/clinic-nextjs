@@ -80,6 +80,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   buildSetPatientPasswordSchema,
+  type PatientOverview,
   type PatientRow,
   type SetPatientPasswordInput,
 } from "@/types/patient.types";
@@ -1107,7 +1108,18 @@ export function PatientDetailsDialog({
           patient={displayPatient ?? patient}
           open={editOpen}
           onOpenChange={setEditOpen}
-          onUpdated={() => refreshPatientOverview()}
+          hasPortalAccount={hasPortal}
+          canViewIdentifiers={permissions?.canViewIdentifiers ?? true}
+          canViewSensitive={permissions?.canViewSensitive ?? true}
+          onUpdated={(updated) => {
+            if (patientId) {
+              queryClient.setQueryData<PatientOverview>(
+                ["patient-overview", patientId],
+                (prev) => (prev ? { ...prev, patient: updated } : prev),
+              );
+            }
+            refreshPatientOverview();
+          }}
         />
       </DialogContent>
     </Dialog>

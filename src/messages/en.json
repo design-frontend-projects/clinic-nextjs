@@ -683,7 +683,9 @@
       "emergencyRelationship": "Relationship",
       "emergencyPhone": "Phone",
       "emergencyAltPhone": "Alternative Phone",
-      "emergencyNotes": "Notes"
+      "emergencyNotes": "Notes",
+      "emailLockedHint": "Email cannot be edited after a portal account is linked.",
+      "restrictedFieldHint": "Hidden due to permissions."
     },
     "clinicalLists": {
       "allergiesTitle": "Allergies",

@@ -23,6 +23,9 @@ const {
       create: vi.fn(),
       update: vi.fn(),
     },
+    profiles: {
+      update: vi.fn(),
+    },
     patient_allergies: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -307,6 +310,140 @@ describe("Phase 1 Patient Management Server Actions", () => {
         entityId: PATIENT_1,
       }),
     );
+  });
+
+  it("allows updating a portal-linked patient when email and phone are unchanged", async () => {
+    const portalPatient = makePatientDbRow({ profile_id: "profile-patient-1" });
+    prismaMock.patients.findFirst.mockResolvedValue(portalPatient);
+    prismaMock.patients.update.mockResolvedValue(
+      makePatientDbRow({ profile_id: "profile-patient-1", city: "Alexandria" }),
+    );
+
+    const res = await updatePatientRecord(PATIENT_1, {
+      email: "  SARA@EXAMPLE.COM ",
+      phone: "+201001234567",
+      city: "Alexandria",
+    });
+
+    expect("success" in res && res.success).toBe(true);
+    expect(mockFindClinicDuplicate).not.toHaveBeenCalled();
+  });
+
+  it("excludes linked profile_id on duplicate check and syncs full_name and phone atomically", async () => {
+    const portalPatient = makePatientDbRow({ profile_id: "profile-patient-1" });
+    prismaMock.patients.findFirst.mockResolvedValue(portalPatient);
+    prismaMock.$transaction.mockImplementation(
+      async (fn: (tx: typeof prismaMock) => Promise<unknown>) => fn(prismaMock),
+    );
+    prismaMock.patients.update.mockResolvedValue(
+      makePatientDbRow({
+        profile_id: "profile-patient-1",
+        first_name: "Sarah",
+        phone: "+201009999999",
+      }),
+    );
+    prismaMock.profiles.update.mockResolvedValue({ id: "profile-patient-1" });
+
+    const res = await updatePatientRecord(PATIENT_1, {
+      first_name: "Sarah",
+      phone: "+201009999999",
+    });
+
+    expect("success" in res && res.success).toBe(true);
+    expect(mockFindClinicDuplicate).toHaveBeenCalledWith({
+      clinicId: CLINIC_A,
+      email: undefined,
+      phone: "+201009999999",
+      excludePatientId: PATIENT_1,
+      excludeProfileId: "profile-patient-1",
+    });
+    expect(prismaMock.$transaction).toHaveBeenCalled();
+    expect(prismaMock.profiles.update).toHaveBeenCalledWith({
+      where: { id: "profile-patient-1" },
+      data: {
+        full_name: "Sarah Ali",
+        phone: "+201009999999",
+      },
+    });
+  });
+
+  it("rejects email changes for portal-linked patients", async () => {
+    prismaMock.patients.findFirst.mockResolvedValue(
+      makePatientDbRow({ profile_id: "profile-patient-1" }),
+    );
+
+    const res = await updatePatientRecord(PATIENT_1, {
+      email: "different@example.com",
+    });
+
+    expect(res).toEqual({
+      error:
+        "Email address cannot be changed once a patient has a portal account.",
+    });
+    expect(prismaMock.patients.update).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("checks duplicates only when email changes for non-portal patients", async () => {
+    prismaMock.patients.findFirst.mockResolvedValue(
+      makePatientDbRow({ profile_id: null }),
+    );
+    mockFindClinicDuplicate.mockResolvedValueOnce({
+      field: "email",
+      source: "patients",
+    });
+
+    const conflictRes = await updatePatientRecord(PATIENT_1, {
+      email: "new@example.com",
+    });
+    expect("error" in conflictRes).toBe(true);
+    expect(mockFindClinicDuplicate).toHaveBeenCalledWith({
+      clinicId: CLINIC_A,
+      email: "new@example.com",
+      phone: undefined,
+      excludePatientId: PATIENT_1,
+      excludeProfileId: undefined,
+    });
+
+    mockFindClinicDuplicate.mockClear();
+    prismaMock.patients.update.mockResolvedValue(
+      makePatientDbRow({ profile_id: null, occupation: "Architect" }),
+    );
+
+    const okRes = await updatePatientRecord(PATIENT_1, {
+      email: "sara@example.com",
+      occupation: "Architect",
+    });
+    expect("success" in okRes && okRes.success).toBe(true);
+    expect(mockFindClinicDuplicate).not.toHaveBeenCalled();
+  });
+
+  it("ignores national_id, blood_type, and emergency_contact_notes when caller lacks view permissions", async () => {
+    mockRbacHasPermission.mockImplementation(async (perm: string) => {
+      if (perm === "patients.view_identifiers") return false;
+      if (perm === "patients.view_sensitive") return false;
+      return true;
+    });
+    prismaMock.patients.findFirst.mockResolvedValue(makePatientDbRow());
+    prismaMock.patients.update.mockResolvedValue(
+      makePatientDbRow({ occupation: "Designer" }),
+    );
+
+    const res = await updatePatientRecord(PATIENT_1, {
+      occupation: "Designer",
+      national_id: "**********4567",
+      blood_type: "O+",
+      emergency_contact_notes: "",
+    });
+
+    expect("success" in res && res.success).toBe(true);
+    const updateCall = prismaMock.patients.update.mock.calls[0]?.[0];
+    expect(updateCall?.data).toEqual(
+      expect.objectContaining({ occupation: "Designer" }),
+    );
+    expect(updateCall?.data).not.toHaveProperty("national_id");
+    expect(updateCall?.data).not.toHaveProperty("blood_type");
+    expect(updateCall?.data).not.toHaveProperty("emergency_contact_notes");
   });
 
   it("archives and restores a patient without destroying clinical history", async () => {

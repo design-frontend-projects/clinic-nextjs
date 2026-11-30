@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { updatePatientRecord } from "@/app/actions/patient";
@@ -38,6 +39,9 @@ export interface EditPatientDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdated?: (updated: PatientRow) => void;
+  hasPortalAccount?: boolean;
+  canViewIdentifiers?: boolean;
+  canViewSensitive?: boolean;
 }
 
 function toDateInputValue(value: Date | string | null | undefined): string {
@@ -55,7 +59,6 @@ function toFormDefaults(patient: PatientRow | null): UpdatePatientInput {
     preferred_name: patient?.preferred_name ?? "",
     national_id: patient?.national_id ?? "",
     nationality: patient?.nationality ?? "",
-    marital_status: patient?.marital_status ?? "",
     occupation: patient?.occupation ?? "",
     blood_type:
       patient?.blood_type &&
@@ -84,15 +87,11 @@ function toFormDefaults(patient: PatientRow | null): UpdatePatientInput {
     district: patient?.district ?? "",
     street: patient?.street ?? "",
     building_number: patient?.building_number ?? "",
-    apartment_unit: patient?.apartment_unit ?? "",
     postal_code: patient?.postal_code ?? "",
-    address_notes: patient?.address_notes ?? "",
     emergency_contact_name: patient?.emergency_contact_name ?? "",
     emergency_contact_relationship:
       patient?.emergency_contact_relationship ?? "",
     emergency_contact_phone: patient?.emergency_contact_phone ?? "",
-    emergency_contact_alt_phone: patient?.emergency_contact_alt_phone ?? "",
-    emergency_contact_notes: patient?.emergency_contact_notes ?? "",
   };
 }
 
@@ -101,11 +100,20 @@ export function EditPatientDialog({
   open,
   onOpenChange,
   onUpdated,
+  hasPortalAccount,
+  canViewIdentifiers,
+  canViewSensitive,
 }: EditPatientDialogProps) {
   const t = useTranslations("patients.editModal");
   const tGender = useTranslations("enums.gender");
   const [serverError, setServerError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const wasOpenRef = useRef(false);
+  const lastPatientIdRef = useRef<string | null>(null);
+
+  const isEmailLocked = Boolean(hasPortalAccount ?? patient?.profile_id);
+  const allowIdentifiers = canViewIdentifiers ?? true;
+  const allowSensitive = canViewSensitive ?? true;
 
   const form = useForm<UpdatePatientInput>({
     resolver: zodResolver(updatePatientSchema),
@@ -114,17 +122,35 @@ export function EditPatientDialog({
 
   useEffect(() => {
     if (open && patient) {
-      form.reset(toFormDefaults(patient));
-      setServerError(null);
+      if (!wasOpenRef.current || lastPatientIdRef.current !== patient.id) {
+        form.reset(toFormDefaults(patient));
+        setServerError(null);
+        lastPatientIdRef.current = patient.id;
+      }
+    } else if (!open) {
+      lastPatientIdRef.current = null;
     }
+    wasOpenRef.current = open;
   }, [open, patient, form]);
 
   if (!patient) return null;
 
+  const { errors } = form.formState;
+
   const onSubmit = (values: UpdatePatientInput) => {
     setServerError(null);
+    const payload: UpdatePatientInput = { ...values };
+    if (isEmailLocked) {
+      delete payload.email;
+    }
+    if (!allowIdentifiers) {
+      delete payload.national_id;
+    }
+    if (!allowSensitive) {
+      delete payload.blood_type;
+    }
     startTransition(async () => {
-      const result = await updatePatientRecord(patient.id, values);
+      const result = await updatePatientRecord(patient.id, payload);
       if ("error" in result) {
         setServerError(result.error);
         toast.error(result.error || t("failed"));
@@ -167,6 +193,11 @@ export function EditPatientDialog({
                 <div className="space-y-1.5">
                   <Label>{t("firstName")}</Label>
                   <Input {...form.register("first_name")} />
+                  {errors.first_name?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.first_name.message}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("middleName")}</Label>
@@ -175,6 +206,11 @@ export function EditPatientDialog({
                 <div className="space-y-1.5">
                   <Label>{t("lastName")}</Label>
                   <Input {...form.register("last_name")} />
+                  {errors.last_name?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.last_name.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -213,11 +249,21 @@ export function EditPatientDialog({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label>{t("nationalId")}</Label>
-                  <Input dir="ltr" {...form.register("national_id")} />
+                  <Input
+                    dir="ltr"
+                    disabled={!allowIdentifiers}
+                    {...form.register("national_id")}
+                  />
+                  {!allowIdentifiers && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("restrictedFieldHint")}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("bloodType")}</Label>
                   <Select
+                    disabled={!allowSensitive}
                     value={form.watch("blood_type") ?? ""}
                     onValueChange={(v) =>
                       form.setValue(
@@ -237,6 +283,11 @@ export function EditPatientDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                  {!allowSensitive && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("restrictedFieldHint")}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("nationality")}</Label>
@@ -258,6 +309,11 @@ export function EditPatientDialog({
                 <div className="space-y-1.5">
                   <Label>{t("phone")}</Label>
                   <Input dir="ltr" {...form.register("phone")} />
+                  {errors.phone?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.phone.message}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("secondaryPhone")}</Label>
@@ -265,7 +321,23 @@ export function EditPatientDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("email")}</Label>
-                  <Input type="email" dir="ltr" {...form.register("email")} />
+                  <Input
+                    type="email"
+                    dir="ltr"
+                    disabled={isEmailLocked}
+                    {...form.register("email")}
+                  />
+                  {isEmailLocked && (
+                    <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      <span>{t("emailLockedHint")}</span>
+                    </p>
+                  )}
+                  {errors.email?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.email.message}
+                    </p>
+                  )}
                 </div>
               </div>
 

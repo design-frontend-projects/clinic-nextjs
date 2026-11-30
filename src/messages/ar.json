@@ -683,7 +683,9 @@
       "emergencyRelationship": "صلة القرابة",
       "emergencyPhone": "الهاتف",
       "emergencyAltPhone": "هاتف بديل",
-      "emergencyNotes": "ملاحظات"
+      "emergencyNotes": "ملاحظات",
+      "emailLockedHint": "لا يمكن تعديل البريد الإلكتروني بعد ربط حساب البوابة.",
+      "restrictedFieldHint": "مخفي وفقًا للصلاحيات."
     },
     "clinicalLists": {
       "allergiesTitle": "الحساسية",

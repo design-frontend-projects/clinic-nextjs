@@ -714,17 +714,51 @@ export async function updatePatientRecord(
       return { error: "Patient not found." };
     }
 
-    if (data.email || data.phone) {
+    const normIncomingEmail =
+      data.email !== undefined
+        ? data.email.trim().toLowerCase() || null
+        : undefined;
+    const normExistingEmail = existing.email?.trim().toLowerCase() || null;
+    const emailChanged =
+      normIncomingEmail !== undefined &&
+      normIncomingEmail !== normExistingEmail;
+
+    if (existing.profile_id && emailChanged) {
+      return {
+        error:
+          "Email address cannot be changed once a patient has a portal account.",
+      };
+    }
+
+    const normIncomingPhone =
+      data.phone !== undefined ? data.phone.trim() || null : undefined;
+    const normExistingPhone = existing.phone?.trim() || null;
+    const phoneChanged =
+      normIncomingPhone !== undefined &&
+      normIncomingPhone !== normExistingPhone;
+
+    const emailToCheck =
+      emailChanged && normIncomingEmail ? normIncomingEmail : undefined;
+    const phoneToCheck =
+      phoneChanged && normIncomingPhone ? normIncomingPhone : undefined;
+
+    if (emailToCheck || phoneToCheck) {
       const duplicate = await findClinicDuplicate({
         clinicId: tenant.clinicId,
-        email: data.email || undefined,
-        phone: data.phone || undefined,
+        email: emailToCheck,
+        phone: phoneToCheck,
         excludePatientId: existing.id,
+        excludeProfileId: existing.profile_id ?? undefined,
       });
       if (duplicate) {
         return { error: duplicateMessage(duplicate) };
       }
     }
+
+    const [canViewIdentifiers, canViewSensitive] = await Promise.all([
+      safeCheckPermission("patients.view_identifiers"),
+      safeCheckPermission("patients.view_sensitive"),
+    ]);
 
     const composedAddress = composeStructuredAddress({
       address: data.address,
@@ -746,7 +780,9 @@ export async function updatePatientRecord(
     if (data.preferred_name !== undefined) {
       updatePayload.preferred_name = data.preferred_name || null;
     }
-    if (data.email !== undefined) updatePayload.email = data.email || null;
+    if (!existing.profile_id && data.email !== undefined) {
+      updatePayload.email = data.email || null;
+    }
     if (data.phone !== undefined) updatePayload.phone = data.phone || null;
     if (data.secondary_phone !== undefined) {
       updatePayload.secondary_phone = data.secondary_phone || null;
@@ -757,7 +793,7 @@ export async function updatePatientRecord(
         ? new Date(data.date_of_birth)
         : null;
     }
-    if (data.national_id !== undefined) {
+    if (canViewIdentifiers && data.national_id !== undefined) {
       updatePayload.national_id = data.national_id || null;
     }
     if (data.nationality !== undefined) {
@@ -769,7 +805,7 @@ export async function updatePatientRecord(
     if (data.occupation !== undefined) {
       updatePayload.occupation = data.occupation || null;
     }
-    if (data.blood_type !== undefined) {
+    if (canViewSensitive && data.blood_type !== undefined) {
       updatePayload.blood_type = data.blood_type || null;
     }
     if (data.preferred_contact_method !== undefined) {
@@ -824,7 +860,7 @@ export async function updatePatientRecord(
       updatePayload.emergency_contact_alt_phone =
         data.emergency_contact_alt_phone || null;
     }
-    if (data.emergency_contact_notes !== undefined) {
+    if (canViewSensitive && data.emergency_contact_notes !== undefined) {
       updatePayload.emergency_contact_notes =
         data.emergency_contact_notes || null;
     }
@@ -837,10 +873,44 @@ export async function updatePatientRecord(
       }
     }
 
-    const updated = await prisma.patients.update({
-      where: { id: existing.id },
-      data: updatePayload,
-    });
+    const profileUpdatePayload: {
+      full_name?: string | null;
+      phone?: string | null;
+    } = {};
+    if (existing.profile_id) {
+      const nextFirst = (data.first_name ?? existing.first_name ?? "").trim();
+      const nextLast = (data.last_name ?? existing.last_name ?? "").trim();
+      const prevFirst = (existing.first_name ?? "").trim();
+      const prevLast = (existing.last_name ?? "").trim();
+      if (
+        (data.first_name !== undefined && nextFirst !== prevFirst) ||
+        (data.last_name !== undefined && nextLast !== prevLast)
+      ) {
+        profileUpdatePayload.full_name =
+          `${nextFirst} ${nextLast}`.trim() || null;
+      }
+      if (phoneChanged) {
+        profileUpdatePayload.phone = data.phone || null;
+      }
+    }
+
+    const updated =
+      existing.profile_id && Object.keys(profileUpdatePayload).length > 0
+        ? await prisma.$transaction(async (tx) => {
+            const updatedPatient = await tx.patients.update({
+              where: { id: existing.id },
+              data: updatePayload,
+            });
+            await tx.profiles.update({
+              where: { id: existing.profile_id! },
+              data: profileUpdatePayload,
+            });
+            return updatedPatient;
+          })
+        : await prisma.patients.update({
+            where: { id: existing.id },
+            data: updatePayload,
+          });
 
     await logClinicalAudit({
       clinicId: tenant.clinicId,
@@ -865,11 +935,6 @@ export async function updatePatientRecord(
     });
 
     revalidatePatientRoutes(existing.id);
-
-    const [canViewIdentifiers, canViewSensitive] = await Promise.all([
-      safeCheckPermission("patients.view_identifiers"),
-      safeCheckPermission("patients.view_sensitive"),
-    ]);
 
     return {
       success: true,
