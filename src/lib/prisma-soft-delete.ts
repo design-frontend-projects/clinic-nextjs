@@ -89,32 +89,51 @@ export function withSoftDeleteFilter(
   return { ...typedArgs, where: { ...typedArgs.where, deleted_at: null } };
 }
 
+/**
+ * Shared operation runner for transparent soft-delete filtering across
+ * `@prisma/client` and `prisma-tenant`.
+ */
+export async function executeWithSoftDeleteFilter<TArgs>(
+  model: string,
+  operation: string,
+  args: TArgs,
+  query: (nextArgs: TArgs) => Promise<unknown>,
+): Promise<unknown> {
+  if (!isSoftDeleteModel(model)) {
+    return query(args);
+  }
+
+  if (FILTERED_MANY_OPS.has(operation)) {
+    const filtered = withSoftDeleteFilter(
+      model,
+      operation,
+      args as QueryArgs,
+    );
+    return query(filtered as TArgs);
+  }
+
+  if (UNIQUE_OPS.has(operation)) {
+    const result = (await query(args)) as {
+      deleted_at?: Date | null;
+    } | null;
+    if (result && result.deleted_at != null) {
+      if (operation === "findUniqueOrThrow") {
+        throw new Error(`No ${model} found`);
+      }
+      return null;
+    }
+    return result;
+  }
+
+  return query(args);
+}
+
 export const softDeleteExtension = Prisma.defineExtension({
   name: "soft-delete-filter",
   query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
-        if (!isSoftDeleteModel(model)) {
-          return query(args);
-        }
-
-        if (FILTERED_MANY_OPS.has(operation)) {
-          const filtered = withSoftDeleteFilter(model, operation, args as QueryArgs);
-          return query(filtered as typeof args);
-        }
-
-        if (UNIQUE_OPS.has(operation)) {
-          const result = (await query(args)) as { deleted_at?: Date | null } | null;
-          if (result && result.deleted_at != null) {
-            if (operation === "findUniqueOrThrow") {
-              throw new Error(`No ${model} found`);
-            }
-            return null;
-          }
-          return result;
-        }
-
-        return query(args);
+        return executeWithSoftDeleteFilter(model, operation, args, query);
       },
     },
   },

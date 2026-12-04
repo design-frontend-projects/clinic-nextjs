@@ -4,16 +4,20 @@
   "private": true,
   "packageManager": "pnpm@10.26.1",
   "scripts": {
-    "postinstall": "prisma generate",
-    "dev": "prisma generate && next dev -p 4005",
-    "build": "prisma generate && next build --webpack",
+    "prisma:generate": "prisma generate && prisma generate --schema=prisma/core.prisma && prisma generate --schema=prisma/tenant.prisma",
+    "postinstall": "pnpm run prisma:generate",
+    "dev": "pnpm run prisma:generate && next dev -p 4005",
+    "build": "pnpm run prisma:generate && next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "provisioning:worker": "tsx scripts/run-provisioning-worker.ts",
+    "tenants:migrate": "tsx scripts/migrate-tenant-fleet.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
     "@prisma/adapter-pg": "^7.4.2",
     "@prisma/client": "^7.4.2",
+    "@prisma/client-runtime-utils": "7.4.2",
     "@serwist/next": "^9.5.11",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.110.0",

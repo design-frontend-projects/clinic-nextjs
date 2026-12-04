@@ -5,6 +5,8 @@ node_modules
 !.env.example
 
 /src/generated/prisma
+/src/generated/prisma-core
+/src/generated/prisma-tenant
 .agent/
 .next/
 design-md/
