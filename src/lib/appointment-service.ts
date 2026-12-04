@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { createUserAccount, rollbackAuthUser } from "@/lib/invitations";
 import { findClinicDuplicate, duplicateMessage } from "@/lib/user-creation";
+import { getAppointmentPatientStatusError } from "@/lib/patient-status";
 import {
   createAppointmentWithPatientSchema,
   type CreateAppointmentWithPatientData,
@@ -38,6 +39,18 @@ export async function createAppointmentForScope(
   scope: AppointmentScope,
   data: CreateAppointmentInput,
 ) {
+  const patient = await prisma.patients.findFirst({
+    where: { id: data.patient_id, clinic_id: scope.clinicId },
+    select: { id: true, status: true, deleted_at: true },
+  });
+  if (!patient) {
+    throw new Error("Selected patient was not found in this clinic.");
+  }
+  const statusError = getAppointmentPatientStatusError(patient);
+  if (statusError) {
+    throw new Error(statusError);
+  }
+
   const appointmentDate = new Date(data.appointment_date);
 
   return prisma.appointments.create({

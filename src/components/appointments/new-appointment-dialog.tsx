@@ -72,6 +72,7 @@ import {
   type CreateAppointmentWithPatientData,
 } from "@/types/appointment.types";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 
 type CreateAppointmentFn = (data: {
   patient_id: string;
@@ -122,8 +123,8 @@ export function NewAppointmentDialog({
   });
 
   const { data: patientSearchResults = [], isLoading: isSearchingPatients } = useQuery({
-    queryKey: ["patientsSearch", patientSearchQuery],
-    queryFn: () => searchPatients(patientSearchQuery),
+    queryKey: ["patientsSearch", "active", patientSearchQuery],
+    queryFn: () => searchPatients(patientSearchQuery, { activeOnly: true }),
     enabled: patientSearchQuery.length >= 2,
   });
 
@@ -175,6 +176,11 @@ export function NewAppointmentDialog({
       invalidateAll();
       onOpenChange(false);
       existingPatientForm.reset();
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to create appointment",
+      );
     },
   });
 

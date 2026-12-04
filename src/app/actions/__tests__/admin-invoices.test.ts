@@ -5,6 +5,9 @@ const prismaMock = vi.hoisted(() => ({
   invoices: {
     findMany: vi.fn(),
   },
+  patients: {
+    findMany: vi.fn(),
+  },
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
@@ -27,7 +30,7 @@ vi.mock("@/lib/appointment-service", () => ({
 }));
 
 import { requireTenantInfo } from "@/lib/auth";
-import { getInvoices } from "@/app/actions/admin";
+import { getInvoices, searchPatients } from "@/app/actions/admin";
 
 const mockTenant = vi.mocked(requireTenantInfo);
 
@@ -317,5 +320,39 @@ describe("getInvoices serialization", () => {
     expect(result[1].invoice_items[0].total_price).toBeNull();
     expect(result[1].insurance_claims[0].claim_amount).toBeNull();
     expect(result[2].total_amount).toBeNull();
+  });
+});
+
+describe("admin searchPatients status filtering", () => {
+  it("excludes archived and soft-deleted patients by default", async () => {
+    prismaMock.patients.findMany.mockResolvedValue([]);
+
+    await searchPatients("ali");
+
+    expect(prismaMock.patients.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinic_id: CLINIC_ID,
+          status: { not: "archived" },
+          deleted_at: null,
+        }),
+      }),
+    );
+  });
+
+  it("filters strictly to active non-deleted patients when activeOnly is true", async () => {
+    prismaMock.patients.findMany.mockResolvedValue([]);
+
+    await searchPatients("ali", { activeOnly: true });
+
+    expect(prismaMock.patients.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinic_id: CLINIC_ID,
+          status: "active",
+          deleted_at: null,
+        }),
+      }),
+    );
   });
 });

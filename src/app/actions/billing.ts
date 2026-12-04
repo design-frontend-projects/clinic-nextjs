@@ -21,6 +21,7 @@ import {
   assertSessionConnected,
   sendTextToPhone,
 } from "@/lib/whatsapp/waha-client";
+import { getInvoicePatientStatusError } from "@/lib/patient-status";
 import {
   billingCatalogItemSchema,
   markInvoicePaidSchema,
@@ -418,9 +419,11 @@ export async function createInvoice(
 
     const patient = await prisma.patients.findFirst({
       where: { id: parsed.patient_id, clinic_id: tenant.clinicId },
-      select: { id: true },
+      select: { id: true, status: true, deleted_at: true },
     });
     if (!patient) return { error: "Patient not found." };
+    const statusError = getInvoicePatientStatusError(patient);
+    if (statusError) return { error: statusError };
 
     if (parsed.appointment_id) {
       const appointment = await prisma.appointments.findFirst({

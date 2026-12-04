@@ -20,6 +20,11 @@ import {
   validateDoctorSlotAvailability,
 } from "@/lib/booking-rules";
 import {
+  ACTIVE_PATIENT_WHERE,
+  getAppointmentPatientStatusError,
+  isPatientEligibleForAppointment,
+} from "@/lib/patient-status";
+import {
   bookingCreateSchema,
   bookingFiltersSchema,
   bookingUpdateSchema,
@@ -93,6 +98,8 @@ interface ResolvedBookingPermissions {
   canCreate: boolean;
   canCancel: boolean;
   patientId: string | null;
+  patientStatus: string | null;
+  patientDeletedAt: Date | null;
 }
 
 async function resolveBookingPermissions(
@@ -105,9 +112,11 @@ async function resolveBookingPermissions(
     return {
       roleScope,
       canRead: true,
-      canCreate: true,
+      canCreate: isPatientEligibleForAppointment(patient),
       canCancel: true,
       patientId: patient.id,
+      patientStatus: patient.status ?? "active",
+      patientDeletedAt: patient.deleted_at ?? null,
     };
   }
 
@@ -118,6 +127,8 @@ async function resolveBookingPermissions(
       canCreate: true,
       canCancel: true,
       patientId: null,
+      patientStatus: null,
+      patientDeletedAt: null,
     };
   }
 
@@ -133,6 +144,8 @@ async function resolveBookingPermissions(
     canCreate,
     canCancel,
     patientId: null,
+    patientStatus: null,
+    patientDeletedAt: null,
   };
 }
 
@@ -689,6 +702,7 @@ export async function searchBookingPatients(query: string) {
   return prisma.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
+      ...ACTIVE_PATIENT_WHERE,
       OR: [
         { first_name: { contains: trimmed, mode: "insensitive" } },
         { last_name: { contains: trimmed, mode: "insensitive" } },
@@ -718,6 +732,16 @@ export async function createBooking(
     const tenant = await requireTenantInfo();
     const perms = await resolveBookingPermissions(tenant);
 
+    if (perms.roleScope === "patient") {
+      const statusError = getAppointmentPatientStatusError({
+        status: perms.patientStatus,
+        deleted_at: perms.patientDeletedAt,
+      });
+      if (statusError) {
+        return { error: statusError };
+      }
+    }
+
     if (!perms.canCreate) {
       return { error: "You do not have permission to create bookings." };
     }
@@ -743,10 +767,14 @@ export async function createBooking(
       }
       const patientRecord = await prisma.patients.findFirst({
         where: { id: parsed.data.patient_id, clinic_id: tenant.clinicId },
-        select: { id: true },
+        select: { id: true, status: true, deleted_at: true },
       });
       if (!patientRecord) {
         return { error: "Selected patient was not found in this clinic." };
+      }
+      const statusError = getAppointmentPatientStatusError(patientRecord);
+      if (statusError) {
+        return { error: statusError };
       }
       targetPatientId = patientRecord.id;
     }

@@ -46,6 +46,7 @@ import {
   getBookingById,
   getBookingContext,
   getBookings,
+  searchBookingPatients,
   updateBooking,
 } from "@/app/actions/booking";
 
@@ -152,7 +153,7 @@ beforeEach(() => {
   prismaMock.billing_catalog_items.findMany.mockResolvedValue([]);
   mockRequirePatient.mockResolvedValue({
     tenant: makeTenant({ role: "patient", branchId: null, branchLocked: false }),
-    patient: { id: PATIENT_ID } as never,
+    patient: { id: PATIENT_ID, status: "active", deleted_at: null } as never,
   });
 });
 
@@ -575,7 +576,11 @@ describe("booking server actions", () => {
   });
 
   it("validates and persists active catalog_item_id on staff createBooking and strips it for patients", async () => {
-    prismaMock.patients.findFirst.mockResolvedValue({ id: PATIENT_ID });
+    prismaMock.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      status: "active",
+      deleted_at: null,
+    });
     prismaMock.profiles.findFirst.mockResolvedValue(makeDoctorProfileRow());
     prismaMock.billing_catalog_items.findFirst.mockResolvedValueOnce({
       id: CATALOG_ITEM_ID,
@@ -821,5 +826,85 @@ describe("booking server actions", () => {
       error: "This booking can no longer be modified.",
     });
     expect(prismaMock.appointments.update).not.toHaveBeenCalled();
+  });
+
+  it("searchBookingPatients filters strictly to active non-deleted patients", async () => {
+    prismaMock.patients.findMany.mockResolvedValue([]);
+
+    await searchBookingPatients("Sara");
+
+    expect(prismaMock.patients.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinic_id: CLINIC_ID,
+          status: "active",
+          deleted_at: null,
+        }),
+      }),
+    );
+  });
+
+  it("rejects staff createBooking for archived, inactive, deceased, and soft-deleted patients", async () => {
+    for (const [patientRow, expectedError] of [
+      [
+        { id: PATIENT_ID, status: "archived", deleted_at: null },
+        "Cannot create an appointment for an archived patient.",
+      ],
+      [
+        { id: PATIENT_ID, status: "inactive", deleted_at: null },
+        "Only active patients can be booked for appointments.",
+      ],
+      [
+        { id: PATIENT_ID, status: "deceased", deleted_at: null },
+        "Only active patients can be booked for appointments.",
+      ],
+      [
+        { id: PATIENT_ID, status: "active", deleted_at: new Date() },
+        "Selected patient was not found in this clinic.",
+      ],
+    ] as const) {
+      prismaMock.patients.findFirst.mockResolvedValueOnce(patientRow);
+      const res = await createBooking({
+        patient_id: PATIENT_ID,
+        doctor_id: DOCTOR_ID,
+        appointment_date: FUTURE_DATE.toISOString(),
+      });
+      expect(res).toEqual({ error: expectedError });
+    }
+    expect(prismaMock.appointments.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks patient self-booking and disables canCreate in getBookingContext when patient is archived or inactive", async () => {
+    mockRequireTenant.mockResolvedValue(
+      makeTenant({ role: "patient", branchId: null, branchLocked: false }),
+    );
+    mockRequirePatient.mockResolvedValue({
+      tenant: makeTenant({ role: "patient", branchId: null, branchLocked: false }),
+      patient: { id: PATIENT_ID, status: "archived", deleted_at: null } as never,
+    });
+
+    const ctx = await getBookingContext();
+    expect(ctx.canCreate).toBe(false);
+
+    const archivedRes = await createBooking({
+      doctor_id: DOCTOR_ID,
+      appointment_date: FUTURE_DATE.toISOString(),
+    });
+    expect(archivedRes).toEqual({
+      error: "Cannot create an appointment for an archived patient.",
+    });
+
+    mockRequirePatient.mockResolvedValue({
+      tenant: makeTenant({ role: "patient", branchId: null, branchLocked: false }),
+      patient: { id: PATIENT_ID, status: "inactive", deleted_at: null } as never,
+    });
+    const inactiveRes = await createBooking({
+      doctor_id: DOCTOR_ID,
+      appointment_date: FUTURE_DATE.toISOString(),
+    });
+    expect(inactiveRes).toEqual({
+      error: "Only active patients can be booked for appointments.",
+    });
+    expect(prismaMock.appointments.create).not.toHaveBeenCalled();
   });
 });

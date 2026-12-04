@@ -56,6 +56,7 @@ interface Patient {
   phone: string | null;
   email: string | null;
   address: string | null;
+  status?: string | null;
 }
 
 interface Encounter {
@@ -156,6 +157,7 @@ export function ConsultationClient({
   initialBodyChartContext,
 }: ConsultationClientProps) {
   const isReadOnly = readOnly || !currentAppointment;
+  const isPatientArchived = patient.status === "archived";
   const t = useTranslations("pages.doctor.consultation");
   const tGender = useTranslations("enums.gender");
   const tCat = useTranslations("admin.billing.categories");
@@ -400,6 +402,13 @@ export function ConsultationClient({
                     {t("invoicePaidLocked")}
                   </Badge>
                 )
+              ) : isPatientArchived ? (
+                <Badge
+                  variant="secondary"
+                  className="shrink-0 px-3 py-1.5 text-xs font-semibold"
+                >
+                  {t("invoiceArchivedPatientLocked")}
+                </Badge>
               ) : (
                 <Button
                   type="button"
@@ -810,7 +819,7 @@ export function ConsultationClient({
         readOnly={isReadOnly}
         onConfirmed={() => router.refresh()}
       />
-      {!isReadOnly && currentAppointment && !currentAppointmentInvoice && (
+      {!isReadOnly && currentAppointment && !currentAppointmentInvoice && !isPatientArchived && (
         <CreateInvoiceDialog
           open={invoiceDialogOpen}
           onOpenChange={setInvoiceDialogOpen}

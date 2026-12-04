@@ -16,6 +16,10 @@ import {
   createAppointmentForScope,
   registerPatientWithAppointmentForScope,
 } from "@/lib/appointment-service";
+import {
+  ACTIVE_PATIENT_WHERE,
+  NON_ARCHIVED_PATIENT_WHERE,
+} from "@/lib/patient-status";
 import type {
   BillingItemCategory,
   InvoiceListRow,
@@ -526,14 +530,22 @@ export async function getInvoices(): Promise<InvoiceListRow[]> {
   }));
 }
 
-export async function searchPatients(query: string) {
+export async function searchPatients(
+  query: string,
+  options?: { activeOnly?: boolean },
+) {
   const tenant = await requireTenantInfo();
 
   if (!query || query.length < 2) return [];
 
+  const statusFilter = options?.activeOnly
+    ? ACTIVE_PATIENT_WHERE
+    : NON_ARCHIVED_PATIENT_WHERE;
+
   return prisma.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
+      ...statusFilter,
       OR: [
         { first_name: { contains: query, mode: "insensitive" } },
         { last_name: { contains: query, mode: "insensitive" } },

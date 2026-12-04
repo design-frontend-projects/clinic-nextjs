@@ -1203,7 +1203,8 @@
         "visitInvoiceDesc": "Create or update the invoice for this consultation",
         "editInvoiceBtn": "Edit Invoice",
         "invoiceLinkedLabel": "Invoice #{number}",
-        "invoicePaidLocked": "Invoice Paid"
+        "invoicePaidLocked": "Invoice Paid",
+        "invoiceArchivedPatientLocked": "Patient Archived"
       },
       "encounter": {
         "errDiagnosisRequired": "Diagnosis is required",

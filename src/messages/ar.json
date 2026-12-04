@@ -1203,7 +1203,8 @@
         "visitInvoiceDesc": "إنشاء أو تعديل الفاتورة لهذه الاستشارة",
         "editInvoiceBtn": "تعديل الفاتورة",
         "invoiceLinkedLabel": "فاتورة رقم {number}",
-        "invoicePaidLocked": "الفاتورة مدفوعة"
+        "invoicePaidLocked": "الفاتورة مدفوعة",
+        "invoiceArchivedPatientLocked": "المريض مؤرشف"
       },
       "encounter": {
         "errDiagnosisRequired": "التشخيص مطلوب",
