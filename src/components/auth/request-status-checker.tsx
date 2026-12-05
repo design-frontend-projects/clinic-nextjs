@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Loader2, Search } from "lucide-react";
 
 import { Link } from "@/i18n/routing";
@@ -20,6 +20,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 
 export function RequestStatusChecker({ initialRef }: { initialRef?: string }) {
   const t = useTranslations("auth.requestStatus");
+  const locale = useLocale();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [details, setDetails] = useState<TenantRequestStatusDetails | null>(
@@ -161,6 +162,57 @@ export function RequestStatusChecker({ initialRef }: { initialRef?: string }) {
                 </div>
               )}
           </dl>
+
+          {details.latestInvoice && (
+            <div className="rounded-md border border-border bg-background/60 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  {t("invoiceSectionTitle")}
+                </span>
+                <StatusBadge status={details.latestInvoice.status} />
+              </div>
+              <dl className="grid grid-cols-1 gap-1.5">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">
+                    {t("invoiceNumberLabel")}
+                  </dt>
+                  <dd className="font-mono font-medium text-foreground">
+                    {details.latestInvoice.invoiceNumber}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">
+                    {t("invoiceAmountLabel")}
+                  </dt>
+                  <dd className="font-medium text-foreground">
+                    {new Intl.NumberFormat(locale, {
+                      style: "currency",
+                      currency: details.latestInvoice.currency || "USD",
+                    }).format(details.latestInvoice.totalAmount)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">
+                    {t("invoicePaidLabel")}
+                  </dt>
+                  <dd className="font-medium text-foreground">
+                    {new Intl.NumberFormat(locale, {
+                      style: "currency",
+                      currency: details.latestInvoice.currency || "USD",
+                    }).format(details.latestInvoice.amountPaid)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">
+                    {t("invoiceDueDateLabel")}
+                  </dt>
+                  <dd>
+                    {new Date(details.latestInvoice.dueDate).toLocaleDateString()}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
 
           {details.status === "rejected" && details.rejectionReason && (
             <div className="rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive">

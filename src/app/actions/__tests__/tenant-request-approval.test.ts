@@ -7,6 +7,9 @@ const {
   mockRollbackAuthUser,
   mockSendSetPasswordLink,
   mockRevalidatePath,
+  mockCheckTenantOwnerEmailInCore,
+  mockSubmitTenantRegistration,
+  mockPrismaCore,
   mockTx,
   mockPrisma,
 } = vi.hoisted(() => {
@@ -40,6 +43,13 @@ const {
     mockRollbackAuthUser: vi.fn(),
     mockSendSetPasswordLink: vi.fn(),
     mockRevalidatePath: vi.fn(),
+    mockCheckTenantOwnerEmailInCore: vi.fn(),
+    mockSubmitTenantRegistration: vi.fn(),
+    mockPrismaCore: {
+      subscription_plans: { findFirst: vi.fn() },
+      specialties: { findFirst: vi.fn() },
+      tenant_registrations: { findFirst: vi.fn() },
+    },
     mockTx: tx,
     mockPrisma: {
       profiles: { findFirst: vi.fn(), findUnique: vi.fn() },
@@ -65,6 +75,15 @@ const {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/db/core-prisma", () => ({ prismaCore: mockPrismaCore }));
+vi.mock("@/lib/provisioning/tenant-existence", () => ({
+  checkTenantOwnerEmailInCore: (...args: unknown[]) =>
+    mockCheckTenantOwnerEmailInCore(...args),
+}));
+vi.mock("@/lib/provisioning/registration-service", () => ({
+  submitTenantRegistration: (...args: unknown[]) =>
+    mockSubmitTenantRegistration(...args),
+}));
 vi.mock("@/lib/app-owner-auth", () => ({
   requireAppOwner: mockRequireAppOwner,
 }));
@@ -89,6 +108,7 @@ vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath }));
 vi.mock("next-intl/server", () => ({ getLocale: vi.fn(async () => "en") }));
 
 import {
+  checkTenantEmailAvailabilityAction,
   checkTenantRequestStatusAction,
   requestTenantAccountAction,
 } from "../auth";
@@ -163,6 +183,45 @@ describe("tenant request & app_owner approval actions", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
+  describe("checkTenantEmailAvailabilityAction", () => {
+    it("returns available=true when email is not registered in clinic_core", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
+      });
+
+      const res = await checkTenantEmailAvailabilityAction("New@Clinic.com");
+      expect(res).toEqual({ available: true });
+      expect(mockCheckTenantOwnerEmailInCore).toHaveBeenCalledWith(
+        "New@Clinic.com",
+        { cleanupOrphan: false },
+      );
+    });
+
+    it("returns available=false with conflictCode when email exists in clinic_core", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: true,
+        conflictCode: "pending_approval",
+        message:
+          "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
+      });
+
+      const res = await checkTenantEmailAvailabilityAction("sara@clinic.com");
+      expect(res).toEqual({
+        available: false,
+        conflictCode: "pending_approval",
+        message:
+          "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
+      });
+    });
+
+    it("returns available=null for invalid email format without hitting clinic_core", async () => {
+      const res = await checkTenantEmailAvailabilityAction("not-an-email");
+      expect(res).toMatchObject({ available: null });
+      expect(mockCheckTenantOwnerEmailInCore).not.toHaveBeenCalled();
+    });
+  });
+
   describe("requestTenantAccountAction", () => {
     const validRequest = {
       fullName: "Dr. Sara Ali",
@@ -178,77 +237,118 @@ describe("tenant request & app_owner approval actions", () => {
       planId: PLAN_ID,
     };
 
-    it("rejects duplicate emails before creating an auth user", async () => {
-      mockPrisma.profiles.findFirst.mockResolvedValueOnce({ id: OWNER_ID });
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        id: PLAN_ID,
-        name: "Pro",
+    it("rejects duplicate emails in clinic_core before creating an auth user", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: true,
+        conflictCode: "pending_approval",
+        message:
+          "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
       });
-      mockPrisma.specialties.findFirst.mockResolvedValueOnce({
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
-        name: "Dentistry",
       });
 
       const res = await requestTenantAccountAction(validRequest);
       expect(res).toEqual({
         error:
-          "An account or request with this email already exists. Use Track Request Status or Sign In.",
+          "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
+        fieldErrors: {
+          email:
+            "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
+        },
+        conflictCode: "pending_approval",
       });
+      expect(mockCheckTenantOwnerEmailInCore).toHaveBeenCalledWith(
+        "sara@clinic.com",
+        { cleanupOrphan: true },
+      );
       expect(mockCreateUserWithPassword).not.toHaveBeenCalled();
     });
 
     it("rejects when selected clinic specialty is unavailable", async () => {
-      mockPrisma.profiles.findFirst.mockResolvedValueOnce(null);
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        id: PLAN_ID,
-        name: "Pro",
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
       });
-      mockPrisma.specialties.findFirst.mockResolvedValueOnce(null);
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce(null);
 
       const res = await requestTenantAccountAction(validRequest);
       expect(res).toEqual({
         error: "Selected clinic specialty is not available.",
+        fieldErrors: {
+          specialtyId: "Selected clinic specialty is not available.",
+        },
       });
       expect(mockCreateUserWithPassword).not.toHaveBeenCalled();
     });
 
-    it("creates under_review clinic, stores subscription under authUserId, and returns scoped subscription + profile", async () => {
-      mockPrisma.profiles.findFirst.mockResolvedValueOnce(null);
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        id: PLAN_ID,
-        name: "Pro",
-        billing_period: "monthly",
-        price: 99,
-        currency: "USD",
+    it("never leaks raw '{}' error messages from Supabase Auth", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
       });
-      mockPrisma.specialties.findFirst.mockResolvedValueOnce({
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
-        name: "Dentistry",
+      });
+      mockCreateUserWithPassword.mockRejectedValueOnce(new Error("{}"));
+
+      const res = await requestTenantAccountAction(validRequest);
+      expect(res).toEqual({
+        error: "Failed to create account request.",
+      });
+    });
+
+    it("creates pending_approval tenant via submitTenantRegistration in clinic_core and returns scoped subscription + profile", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
+      });
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
+        id: SPECIALTY_ID,
       });
       mockCreateUserWithPassword.mockResolvedValueOnce({
         user: { id: AUTH_USER_ID },
       });
-      mockTx.$queryRaw.mockResolvedValueOnce([{ nextval: BigInt(7) }]);
-      mockTx.clinics.create.mockResolvedValueOnce({
-        id: TENANT_ID,
-        name: "Al Noor Clinic",
+      mockSubmitTenantRegistration.mockResolvedValueOnce({
+        tenantId: TENANT_ID,
+        tenantCode: "TNT-0004",
+        requestRef: "REQ-2026-0007",
+        slug: "al_noor_clinic",
+        status: "pending_approval",
+        subscription: makeSubscriptionRow({
+          tenant_id: TENANT_ID,
+          start_date: "2026-06-01T00:00:00.000Z",
+          created_at: "2026-06-01T00:00:00.000Z",
+          updated_at: "2026-06-01T00:00:00.000Z",
+        }),
+        profile: makeProfileRow({
+          created_at: "2026-06-01T00:00:00.000Z",
+        }),
       });
-      mockTx.profiles.upsert.mockResolvedValueOnce({ id: OWNER_ID });
-      mockTx.profiles.findMany.mockResolvedValueOnce([{ id: "app-owner-1" }]);
-      mockTx.profiles.findUnique.mockResolvedValueOnce(makeProfileRow());
-      mockTx.tenant_subscriptions.findUnique.mockResolvedValueOnce(
-        makeSubscriptionRow(),
-      );
 
       const res = await requestTenantAccountAction(validRequest);
 
       expect(res).toMatchObject({
         success: true,
+        tenantCode: "TNT-0004",
+        requestRef: "REQ-2026-0007",
         clinicName: "Al Noor Clinic",
         email: "sara@clinic.com",
         subscription: {
           id: SUB_ID,
-          tenant_id: AUTH_USER_ID,
+          tenant_id: TENANT_ID,
           plan_id: PLAN_ID,
           status: "pending_approval",
           payment_status: "pending",
@@ -264,44 +364,32 @@ describe("tenant request & app_owner approval actions", () => {
           is_owner: true,
         },
       });
-      if ("success" in res) {
-        expect(res.requestRef).toMatch(/^REQ-\d{4}-0007$/);
-      }
-      expect(mockTx.tenant_subscriptions.create).toHaveBeenCalledWith(
+      expect(mockSubmitTenantRegistration).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
-            tenant_id: AUTH_USER_ID,
-            status: "pending_approval",
-            payment_status: "pending",
-          }),
+          authUserId: AUTH_USER_ID,
+          ownerEmail: "sara@clinic.com",
+          clinicName: "Al Noor Clinic",
+          requestedPlanId: PLAN_ID,
+          specialtyId: SPECIALTY_ID,
         }),
       );
-      expect(mockTx.profiles.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { auth_user_id: AUTH_USER_ID } }),
-      );
-      expect(mockTx.tenant_subscriptions.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { tenant_id: AUTH_USER_ID } }),
-      );
-      expect(mockTx.notifications.createMany).toHaveBeenCalledTimes(1);
     });
 
-    it("rolls back auth user if DB transaction fails", async () => {
-      mockPrisma.profiles.findFirst.mockResolvedValueOnce(null);
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        id: PLAN_ID,
-        name: "Pro",
-        billing_period: "monthly",
-        price: 99,
-        currency: "USD",
+    it("rolls back auth user if clinic_core registration fails", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
       });
-      mockPrisma.specialties.findFirst.mockResolvedValueOnce({
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
-        name: "Dentistry",
       });
       mockCreateUserWithPassword.mockResolvedValueOnce({
         user: { id: "auth-orphan" },
       });
-      mockPrisma.$transaction.mockRejectedValueOnce(new Error("DB error"));
+      mockSubmitTenantRegistration.mockRejectedValueOnce(new Error("DB error"));
 
       const res = await requestTenantAccountAction(validRequest);
       expect(res).toEqual({
@@ -312,22 +400,37 @@ describe("tenant request & app_owner approval actions", () => {
   });
 
   describe("checkTenantRequestStatusAction", () => {
-    it("returns details only when both request_ref and owner email match and fetches subscription by owner auth_user_id", async () => {
-      mockPrisma.clinics.findFirst.mockResolvedValueOnce({
+    it("returns details and latestInvoice from clinic_core when request_ref and owner email match", async () => {
+      mockPrismaCore.tenant_registrations.findFirst.mockResolvedValueOnce({
         request_ref: "REQ-2026-0007",
-        name: "Al Noor Clinic",
-        status: "under_review",
-        auth_user_id: AUTH_USER_ID,
+        clinic_name: "Al Noor Clinic",
+        applicant_email: "sara@clinic.com",
         created_at: new Date("2026-06-01T00:00:00Z"),
         reviewed_at: null,
         rejection_reason: null,
-        staff_profiles: [{ email: "sara@clinic.com", auth_user_id: AUTH_USER_ID }],
-      });
-      mockPrisma.tenant_subscriptions.findUnique.mockResolvedValueOnce({
-        payment_status: "pending",
-        start_date: new Date("2026-06-01T00:00:00Z"),
-        end_date: null,
-        plan: { name: "Pro" },
+        requested_plan: { name: "Pro" },
+        tenant: {
+          tenant_name: "Al Noor Clinic",
+          status: "pending_approval",
+          owner: { email: "sara@clinic.com" },
+          subscription: {
+            payment_status: "pending",
+            start_date: new Date("2026-06-01T00:00:00Z"),
+            end_date: null,
+            plan: { name: "Pro" },
+          },
+          billing_invoices: [
+            {
+              invoice_number: "PINV-2026-00001",
+              status: "open",
+              total_amount: 99,
+              amount_paid: 0,
+              currency: "USD",
+              due_date: new Date("2026-06-08T00:00:00Z"),
+              paid_at: null,
+            },
+          ],
+        },
       });
 
       const ok = await checkTenantRequestStatusAction({
@@ -339,19 +442,22 @@ describe("tenant request & app_owner approval actions", () => {
         request: {
           requestRef: "REQ-2026-0007",
           clinicName: "Al Noor Clinic",
-          status: "under_review",
+          status: "pending_approval",
           planName: "Pro",
+          latestInvoice: {
+            invoiceNumber: "PINV-2026-00001",
+            status: "open",
+            totalAmount: 99,
+            amountPaid: 0,
+            currency: "USD",
+          },
         },
       });
-      expect(mockPrisma.tenant_subscriptions.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { tenant_id: AUTH_USER_ID },
-        }),
-      );
 
-      mockPrisma.clinics.findFirst.mockResolvedValueOnce({
+      mockPrismaCore.tenant_registrations.findFirst.mockResolvedValueOnce({
         request_ref: "REQ-2026-0007",
-        staff_profiles: [{ email: "sara@clinic.com", auth_user_id: AUTH_USER_ID }],
+        applicant_email: "sara@clinic.com",
+        tenant: { owner: { email: "sara@clinic.com" } },
       });
       const mismatch = await checkTenantRequestStatusAction({
         requestRef: "REQ-2026-0007",

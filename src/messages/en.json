@@ -112,7 +112,13 @@
       "trackExistingRequest": "Track existing request",
       "specialtyLabel": "Clinic Specialty *",
       "specialtyPlaceholder": "Select primary clinic specialty",
-      "loadingSpecialties": "Loading specialties..."
+      "loadingSpecialties": "Loading specialties...",
+      "checkingEmail": "Checking email availability...",
+      "emailAvailable": "Email is available",
+      "passwordHint": "At least 8 characters including a letter and a number.",
+      "conflictSignInLink": "Sign in to existing account",
+      "conflictTrackRequestLink": "Track existing request",
+      "unexpectedError": "Unable to submit your request right now. Please try again."
     },
     "requestStatus": {
       "title": "Track Account Request",
@@ -133,7 +139,13 @@
       "signInButton": "Sign In Now",
       "backToSignIn": "Back to Sign In",
       "backToSignUp": "Submit New Request",
-      "lifetime": "Lifetime"
+      "lifetime": "Lifetime",
+      "invoiceSectionTitle": "Latest Billing Invoice",
+      "invoiceNumberLabel": "Invoice #",
+      "invoiceStatusLabel": "Invoice Status",
+      "invoiceAmountLabel": "Total Amount",
+      "invoicePaidLabel": "Amount Paid",
+      "invoiceDueDateLabel": "Due Date"
     },
     "common": {
       "showPassword": "Show password",
@@ -1941,7 +1953,15 @@
       "deceased": "Deceased",
       "past_due": "Past Due",
       "confirmed": "Confirmed",
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "provisioning": "Provisioning",
+      "open": "Open",
+      "partially_paid": "Partially Paid",
+      "overdue": "Overdue",
+      "void": "Void",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "grace_period": "Grace Period"
     },
     "gender": {
       "male": "Male",

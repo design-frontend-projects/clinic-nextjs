@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
 import type { PublicPlan } from "@/types/subscription.types";
 
 /**
@@ -95,7 +96,7 @@ export const getPublicSpecialties = unstable_cache(
 export const getAllPublicActiveSpecialties = unstable_cache(
   async (): Promise<PublicSelectableSpecialty[]> => {
     try {
-      return await prisma.specialties.findMany({
+      return await prismaCore.specialties.findMany({
         where: { is_active: true },
         select: { id: true, name: true, name_ar: true, diagram_key: true },
         orderBy: [{ display_order: "asc" }, { name: "asc" }],
@@ -112,8 +113,8 @@ export const getAllPublicActiveSpecialties = unstable_cache(
 export const getPublicPlans = unstable_cache(
   async (): Promise<PublicPlan[]> => {
     try {
-      const plans = await prisma.subscription_plans.findMany({
-        where: { status: "active", deleted_at: null },
+      const plans = await prismaCore.subscription_plans.findMany({
+        where: { status: "active", is_public: true, deleted_at: null },
         orderBy: { display_order: "asc" },
         select: {
           id: true,

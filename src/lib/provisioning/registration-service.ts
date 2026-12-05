@@ -8,6 +8,11 @@ import {
 } from "@/lib/db/schema-guard";
 import { getLatestTenantMigrationVersion } from "@/lib/provisioning/migration-manifest";
 import { subscriptionWindow } from "@/lib/subscription-provisioning";
+import { formatRequestRef } from "@/lib/tenant-access";
+import type {
+  TenantOwnerProfileRecord,
+  TenantSubscriptionRecord,
+} from "@/types/subscription.types";
 
 export const submitTenantRegistrationSchema = z.object({
   authUserId: z.string().uuid(),
@@ -16,6 +21,8 @@ export const submitTenantRegistrationSchema = z.object({
   ownerPhone: z.string().trim().max(40).optional().nullable(),
   clinicName: z.string().trim().min(2).max(160),
   registrationNumber: z.string().trim().max(80).optional().nullable(),
+  clinicEmail: z.string().trim().email().optional().nullable(),
+  clinicPhone: z.string().trim().max(40).optional().nullable(),
   country: z.string().trim().max(64).optional().nullable(),
   address: z.string().trim().max(500).optional().nullable(),
   requestedPlanId: z.string().uuid(),
@@ -72,6 +79,8 @@ export interface SubmitTenantRegistrationResult {
   readonly requestRef: string;
   readonly slug: string;
   readonly status: "pending_approval";
+  readonly subscription: TenantSubscriptionRecord;
+  readonly profile: TenantOwnerProfileRecord;
 }
 
 export interface ApproveRegistrationResult {
@@ -94,19 +103,39 @@ export async function submitTenantRegistration(
   const input = submitTenantRegistrationSchema.parse(rawInput);
   const normalizedEmail = input.ownerEmail.toLowerCase();
 
-  const plan = await prismaCore.subscription_plans.findFirst({
-    where: {
-      id: input.requestedPlanId,
-      status: "active",
-      deleted_at: null,
-    },
-    select: { id: true, name: true },
-  });
+  const [plan, specialty] = await Promise.all([
+    prismaCore.subscription_plans.findFirst({
+      where: {
+        id: input.requestedPlanId,
+        status: "active",
+        is_public: true,
+        deleted_at: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        billing_period: true,
+        price: true,
+        currency: true,
+        default_grace_days: true,
+      },
+    }),
+    input.specialtyId
+      ? prismaCore.specialties.findFirst({
+          where: { id: input.specialtyId, is_active: true },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve(null),
+  ]);
   if (!plan) {
     throw new Error("Requested subscription plan is not available.");
   }
+  if (input.specialtyId && !specialty) {
+    throw new Error("Selected clinic specialty is not available.");
+  }
 
   return prismaCore.$transaction(async (tx) => {
+    const now = new Date();
     const coreUser = await tx.users.upsert({
       where: { auth_user_id: input.authUserId },
       update: {
@@ -121,20 +150,28 @@ export async function submitTenantRegistration(
         phone: input.ownerPhone ?? null,
         status: "active",
       },
-      select: { id: true, email: true },
+      select: {
+        id: true,
+        auth_user_id: true,
+        email: true,
+        full_name: true,
+        phone: true,
+        created_at: true,
+      },
     });
 
     const codeRows = await tx.$queryRaw<Array<{ code: string }>>`
       SELECT clinic_core.next_tenant_code() AS code
     `;
-    const refRows = await tx.$queryRaw<Array<{ ref: string }>>`
-      SELECT 'REQ-' || lpad(nextval('clinic_core.tenant_request_ref_seq')::TEXT, 5, '0') AS ref
+    const refRows = await tx.$queryRaw<Array<{ nextval: bigint | number }>>`
+      SELECT nextval('clinic_core.tenant_request_ref_seq') AS nextval
     `;
     const tenantCode = codeRows[0]?.code;
-    const requestRef = refRows[0]?.ref;
-    if (!tenantCode || !requestRef) {
+    const seqValue = refRows[0]?.nextval;
+    if (!tenantCode || seqValue === undefined || seqValue === null) {
       throw new Error("Failed to allocate tenant code or request reference.");
     }
+    const requestRef = formatRequestRef(seqValue, now.getUTCFullYear());
 
     const baseSlug = normalizeTenantBaseSlug(input.clinicName);
     const existingSlug = await tx.tenants.findFirst({
@@ -161,8 +198,8 @@ export async function submitTenantRegistration(
         approval_status: "pending",
         provisioning_status: "not_started",
         subscription_status: "pending_approval",
-        contact_email: normalizedEmail,
-        contact_phone: input.ownerPhone ?? null,
+        contact_email: input.clinicEmail || normalizedEmail,
+        contact_phone: input.clinicPhone || input.ownerPhone || null,
         country: input.country ?? null,
         address: input.address ?? null,
         business_info: businessInfoJson,
@@ -195,6 +232,38 @@ export async function submitTenantRegistration(
         role: "owner",
         is_primary_owner: true,
         status: "invited",
+      },
+    });
+
+    const createdSubscription = await tx.tenant_subscriptions.create({
+      data: {
+        tenant_id: tenant.id,
+        plan_id: plan.id,
+        status: "pending_approval",
+        billing_cycle: plan.billing_period,
+        start_date: now,
+        end_date: null,
+        renewal_date: null,
+        grace_period_days: plan.default_grace_days,
+        price: plan.price,
+        currency: plan.currency,
+        payment_status: "pending",
+        created_by: coreUser.id,
+      },
+    });
+
+    await tx.tenant_subscription_history.create({
+      data: {
+        tenant_subscription_id: createdSubscription.id,
+        action: "REQUESTED",
+        new_data: {
+          plan_id: plan.id,
+          plan_name: plan.name,
+          status: "pending_approval",
+          billing_cycle: plan.billing_period,
+          payment_status: "pending",
+        },
+        changed_by: coreUser.id,
       },
     });
 
@@ -252,12 +321,68 @@ export async function submitTenantRegistration(
       });
     }
 
+    const subscription: TenantSubscriptionRecord = {
+      id: createdSubscription.id,
+      tenant_id: createdSubscription.tenant_id,
+      plan_id: createdSubscription.plan_id,
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        billing_period: String(plan.billing_period),
+        price: Number(plan.price),
+        currency: plan.currency,
+      },
+      start_date: createdSubscription.start_date.toISOString(),
+      end_date: createdSubscription.end_date
+        ? createdSubscription.end_date.toISOString()
+        : null,
+      renewal_date: createdSubscription.renewal_date
+        ? createdSubscription.renewal_date.toISOString()
+        : null,
+      activated_at: createdSubscription.activated_at
+        ? createdSubscription.activated_at.toISOString()
+        : null,
+      grace_period_days: Number(createdSubscription.grace_period_days ?? 7),
+      status: String(createdSubscription.status),
+      billing_cycle: String(createdSubscription.billing_cycle),
+      price: Number(createdSubscription.price),
+      discount:
+        createdSubscription.discount_amount == null
+          ? null
+          : Number(createdSubscription.discount_amount),
+      currency: createdSubscription.currency,
+      payment_status: String(createdSubscription.payment_status),
+      payment_reference: createdSubscription.payment_reference ?? null,
+      notes: createdSubscription.notes ?? null,
+      created_at: createdSubscription.created_at.toISOString(),
+      updated_at: createdSubscription.updated_at.toISOString(),
+    };
+
+    const profile: TenantOwnerProfileRecord = {
+      id: coreUser.id,
+      auth_user_id: coreUser.auth_user_id,
+      tenant_id: tenant.id,
+      clinic_id: tenant.id,
+      branch_id: null,
+      full_name: coreUser.full_name ?? null,
+      email: coreUser.email ?? null,
+      phone: coreUser.phone ?? null,
+      specialty: specialty?.name ?? null,
+      role: "owner",
+      is_owner: true,
+      status: "inactive",
+      is_profile_completed: false,
+      created_at: coreUser.created_at.toISOString(),
+    };
+
     return {
       tenantId: tenant.id,
       tenantCode: tenant.tenant_code,
       requestRef,
       slug: tenant.slug,
       status: "pending_approval",
+      subscription,
+      profile,
     };
   });
 }

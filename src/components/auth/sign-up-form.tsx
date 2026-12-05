@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Check, CheckCircle2, Copy, Loader2 } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Loader2 } from "lucide-react";
+import { z } from "zod";
 
 import { Link } from "@/i18n/routing";
-import { requestTenantAccountAction } from "@/app/actions/auth";
+import {
+  checkTenantEmailAvailabilityAction,
+  requestTenantAccountAction,
+} from "@/app/actions/auth";
 import {
   getPublicPlansAction,
   getPublicSpecialtiesAction,
 } from "@/app/actions/public";
 import {
   tenantRequestSchema,
+  type TenantEmailConflictCode,
   type TenantRequestFormData,
 } from "@/types/tenant-request.types";
 import type {
@@ -45,6 +50,37 @@ type SubmittedRequest = {
   profile: TenantOwnerProfileRecord;
 };
 
+const emailCheckSchema = z.string().trim().email();
+
+function sanitizeUiErrorMessage(raw: unknown, fallback: string): string {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "{}" || trimmed === "[object Object]") {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function getConflictActionLink(
+  code: TenantEmailConflictCode | undefined,
+): { href: "/request-status" | "/sign-in"; key: "conflictTrackRequestLink" | "conflictSignInLink" } | null {
+  if (!code) return null;
+  if (code === "pending_approval" || code === "provisioning" || code === "rejected") {
+    return { href: "/request-status", key: "conflictTrackRequestLink" };
+  }
+  if (code === "active_account" || code === "platform_admin") {
+    return { href: "/sign-in", key: "conflictSignInLink" };
+  }
+  return null;
+}
+
+type EmailCheckState = {
+  status: "idle" | "checking" | "available" | "taken";
+  checkedEmail: string;
+  conflictCode?: TenantEmailConflictCode;
+  message?: string;
+};
+
 export function SignUpForm({ planId }: { planId?: string }) {
   const t = useTranslations("auth.signUp");
   const tPlans = useTranslations("landing.pricingExtra");
@@ -54,6 +90,15 @@ export function SignUpForm({ planId }: { planId?: string }) {
   const [isLoading, setIsLoading] = useState(false);
   const [submitted, setSubmitted] = useState<SubmittedRequest | null>(null);
   const [copied, setCopied] = useState(false);
+  const [submitError, setSubmitError] = useState<{
+    message: string;
+    conflictCode?: TenantEmailConflictCode;
+  } | null>(null);
+  const [emailCheck, setEmailCheck] = useState<EmailCheckState>({
+    status: "idle",
+    checkedEmail: "",
+  });
+  const emailCheckSeqRef = useRef(0);
 
   const { data: plans = [], isLoading: plansLoading } = useQuery({
     queryKey: ["public-plans"],
@@ -71,6 +116,8 @@ export function SignUpForm({ planId }: { planId?: string }) {
     register,
     handleSubmit,
     setValue,
+    setError,
+    clearErrors,
     watch,
     formState: { errors },
   } = useForm<TenantRequestFormData>({
@@ -105,12 +152,94 @@ export function SignUpForm({ planId }: { planId?: string }) {
     }
   }, [plansLoading, plans, planId, selectedPlanId, setValue]);
 
+  const emailRegister = register("email");
+
+  const handleEmailBlur = async (e: React.FocusEvent<HTMLInputElement>) => {
+    await emailRegister.onBlur(e);
+    const normalized = e.target.value.trim().toLowerCase();
+    if (!emailCheckSchema.safeParse(normalized).success) {
+      setEmailCheck({ status: "idle", checkedEmail: "" });
+      return;
+    }
+    if (
+      emailCheck.checkedEmail === normalized &&
+      (emailCheck.status === "available" || emailCheck.status === "taken")
+    ) {
+      return;
+    }
+
+    const seq = ++emailCheckSeqRef.current;
+    setEmailCheck({ status: "checking", checkedEmail: normalized });
+
+    try {
+      const res = await checkTenantEmailAvailabilityAction(normalized);
+      if (emailCheckSeqRef.current !== seq) return;
+
+      if (res.available === true) {
+        setEmailCheck({ status: "available", checkedEmail: normalized });
+        clearErrors("email");
+      } else if (res.available === false) {
+        setEmailCheck({
+          status: "taken",
+          checkedEmail: normalized,
+          conflictCode: res.conflictCode,
+          message: res.message,
+        });
+        setError("email", { type: "server", message: res.message });
+      } else {
+        setEmailCheck({ status: "idle", checkedEmail: "" });
+      }
+    } catch {
+      if (emailCheckSeqRef.current === seq) {
+        setEmailCheck({ status: "idle", checkedEmail: "" });
+      }
+    }
+  };
+
   const onSubmit = async (data: TenantRequestFormData) => {
+    setSubmitError(null);
+    const normalizedEmail = data.email.trim().toLowerCase();
+    if (
+      emailCheck.status === "taken" &&
+      emailCheck.checkedEmail === normalizedEmail
+    ) {
+      const msg = emailCheck.message || t("unexpectedError");
+      setError("email", { type: "server", message: msg });
+      setSubmitError({ message: msg, conflictCode: emailCheck.conflictCode });
+      return;
+    }
+
     setIsLoading(true);
     try {
       const result = await requestTenantAccountAction(data);
       if ("error" in result) {
-        toast.error(result.error);
+        const safeMessage = sanitizeUiErrorMessage(
+          result.error,
+          t("unexpectedError"),
+        );
+        if (result.fieldErrors) {
+          for (const [field, message] of Object.entries(result.fieldErrors)) {
+            if (message) {
+              setError(field as keyof TenantRequestFormData, {
+                type: "server",
+                message,
+              });
+            }
+          }
+        }
+        if (result.conflictCode) {
+          setEmailCheck({
+            status: "taken",
+            checkedEmail: normalizedEmail,
+            conflictCode: result.conflictCode,
+            message: safeMessage,
+          });
+        }
+        setSubmitError({
+          message: safeMessage,
+          conflictCode: result.conflictCode,
+        });
+        toast.error(safeMessage);
         return;
       }
       setSubmitted({
@@ -122,11 +251,12 @@ export function SignUpForm({ planId }: { planId?: string }) {
       });
       toast.success(t("requestSubmittedTitle"));
     } catch (error: unknown) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t("submitRequestButton"),
+      const safeMessage = sanitizeUiErrorMessage(
+        error instanceof Error ? error.message : undefined,
+        t("unexpectedError"),
       );
+      setSubmitError({ message: safeMessage });
+      toast.error(safeMessage);
     } finally {
       setIsLoading(false);
     }
@@ -167,7 +297,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
             <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               {t("referenceNumberLabel")}
             </span>
-            <StatusBadge status="under_review" />
+            <StatusBadge status="pending_approval" />
           </div>
           <div className="flex items-center justify-center gap-2">
             <span className="font-mono text-2xl font-bold tracking-wider text-foreground">
@@ -268,10 +398,45 @@ export function SignUpForm({ planId }: { planId?: string }) {
             id="email"
             type="email"
             placeholder={t("emailPlaceholder")}
-            {...register("email")}
+            name={emailRegister.name}
+            ref={emailRegister.ref}
+            onChange={(e) => {
+              emailCheckSeqRef.current += 1;
+              setEmailCheck({ status: "idle", checkedEmail: "" });
+              setSubmitError(null);
+              clearErrors("email");
+              void emailRegister.onChange(e);
+            }}
+            onBlur={handleEmailBlur}
           />
+          {emailCheck.status === "checking" && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              <span>{t("checkingEmail")}</span>
+            </p>
+          )}
+          {emailCheck.status === "available" && !errors.email && (
+            <p className="flex items-center gap-1.5 text-xs text-accent-green">
+              <Check className="h-3 w-3" />
+              <span>{t("emailAvailable")}</span>
+            </p>
+          )}
           {errors.email && (
-            <p className="text-xs text-destructive">{errors.email.message}</p>
+            <div className="space-y-1">
+              <p className="text-xs text-destructive">{errors.email.message}</p>
+              {(() => {
+                const actionLink = getConflictActionLink(emailCheck.conflictCode);
+                if (!actionLink) return null;
+                return (
+                  <Link
+                    href={actionLink.href}
+                    className="inline-block text-xs font-medium text-primary hover:underline"
+                  >
+                    {t(actionLink.key)}
+                  </Link>
+                );
+              })()}
+            </div>
           )}
         </div>
 
@@ -283,6 +448,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
               placeholder={t("passwordPlaceholder")}
               {...register("password")}
             />
+            <p className="text-xs text-muted-foreground">{t("passwordHint")}</p>
             {errors.password && (
               <p className="text-xs text-destructive">{errors.password.message}</p>
             )}
@@ -334,6 +500,11 @@ export function SignUpForm({ planId }: { planId?: string }) {
               placeholder={t("registrationNumberPlaceholder")}
               {...register("registrationNumber")}
             />
+            {errors.registrationNumber && (
+              <p className="text-xs text-destructive">
+                {errors.registrationNumber.message}
+              </p>
+            )}
           </div>
         </div>
 
@@ -346,6 +517,11 @@ export function SignUpForm({ planId }: { planId?: string }) {
               placeholder={t("clinicPhonePlaceholder")}
               {...register("clinicPhone")}
             />
+            {errors.clinicPhone && (
+              <p className="text-xs text-destructive">
+                {errors.clinicPhone.message}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="clinicEmail">{t("clinicEmailLabel")}</Label>
@@ -464,10 +640,40 @@ export function SignUpForm({ planId }: { planId?: string }) {
         )}
       </section>
 
+      {submitError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="space-y-1">
+            <p>{submitError.message}</p>
+            {(() => {
+              const actionLink = getConflictActionLink(submitError.conflictCode);
+              if (!actionLink) return null;
+              return (
+                <Link
+                  href={actionLink.href}
+                  className="inline-block font-medium text-primary hover:underline"
+                >
+                  {t(actionLink.key)}
+                </Link>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       <Button
         type="submit"
         className="w-full text-sm mt-2"
-        disabled={isLoading || plansLoading || plans.length === 0}
+        disabled={
+          isLoading ||
+          plansLoading ||
+          plans.length === 0 ||
+          emailCheck.status === "checking" ||
+          emailCheck.status === "taken"
+        }
       >
         {isLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
         {t("submitRequestButton")}

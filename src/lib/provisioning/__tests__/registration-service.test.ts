@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPlanFindFirst, mockTransaction } = vi.hoisted(() => ({
+const { mockPlanFindFirst, mockSpecialtyFindFirst, mockTransaction } = vi.hoisted(() => ({
   mockPlanFindFirst: vi.fn(),
+  mockSpecialtyFindFirst: vi.fn(),
   mockTransaction: vi.fn(),
 }));
 
@@ -9,6 +10,9 @@ vi.mock("@/lib/db/core-prisma", () => ({
   prismaCore: {
     subscription_plans: {
       findFirst: (...args: unknown[]) => mockPlanFindFirst(...args),
+    },
+    specialties: {
+      findFirst: (...args: unknown[]) => mockSpecialtyFindFirst(...args),
     },
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
@@ -34,21 +38,33 @@ describe("registration-service", () => {
     vi.clearAllMocks();
   });
 
-  it("submitTenantRegistration creates pending_approval tenant with null schema_name and notifies admins", async () => {
-    mockPlanFindFirst.mockResolvedValueOnce({ id: PLAN_ID, name: "Pro Plan" });
+  it("submitTenantRegistration creates pending_approval tenant with null schema_name, pending_approval subscription, and notifies admins", async () => {
+    mockPlanFindFirst.mockResolvedValueOnce({
+      id: PLAN_ID,
+      name: "Pro Plan",
+      billing_period: "monthly",
+      price: 99,
+      currency: "USD",
+      default_grace_days: 7,
+    });
 
+    const now = new Date("2026-06-01T00:00:00Z");
     const tx = {
       users: {
         upsert: vi.fn().mockResolvedValue({
           id: CORE_USER_ID,
+          auth_user_id: AUTH_USER_ID,
           email: "owner@bluecare.com",
+          full_name: "Dr. Sarah",
+          phone: null,
+          created_at: now,
         }),
         findMany: vi.fn().mockResolvedValue([{ id: ADMIN_ID }]),
       },
       $queryRaw: vi
         .fn()
         .mockResolvedValueOnce([{ code: "TNT-0005" }])
-        .mockResolvedValueOnce([{ ref: "REQ-00010" }]),
+        .mockResolvedValueOnce([{ nextval: BigInt(10) }]),
       tenants: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({
@@ -59,6 +75,29 @@ describe("registration-service", () => {
       },
       tenant_registrations: { create: vi.fn() },
       tenant_memberships: { create: vi.fn() },
+      tenant_subscriptions: {
+        create: vi.fn().mockResolvedValue({
+          id: SUB_ID,
+          tenant_id: TENANT_ID,
+          plan_id: PLAN_ID,
+          status: "pending_approval",
+          billing_cycle: "monthly",
+          start_date: now,
+          end_date: null,
+          renewal_date: null,
+          activated_at: null,
+          grace_period_days: 7,
+          price: 99,
+          discount_amount: null,
+          currency: "USD",
+          payment_status: "pending",
+          payment_reference: null,
+          notes: null,
+          created_at: now,
+          updated_at: now,
+        }),
+      },
+      tenant_subscription_history: { create: vi.fn() },
       tenant_onboarding_history: { create: vi.fn() },
       platform_audit_logs: { create: vi.fn() },
       platform_notifications: { createMany: vi.fn() },
@@ -76,13 +115,29 @@ describe("registration-service", () => {
       requestedPlanId: PLAN_ID,
     });
 
-    expect(res).toEqual({
+    expect(res).toMatchObject({
       tenantId: TENANT_ID,
       tenantCode: "TNT-0005",
-      requestRef: "REQ-00010",
       slug: "bluecare",
       status: "pending_approval",
+      subscription: {
+        id: SUB_ID,
+        tenant_id: TENANT_ID,
+        plan_id: PLAN_ID,
+        status: "pending_approval",
+        payment_status: "pending",
+        plan: { id: PLAN_ID, name: "Pro Plan", price: 99, currency: "USD" },
+      },
+      profile: {
+        id: CORE_USER_ID,
+        auth_user_id: AUTH_USER_ID,
+        tenant_id: TENANT_ID,
+        email: "owner@bluecare.com",
+        role: "owner",
+        is_owner: true,
+      },
     });
+    expect(res.requestRef).toMatch(/^REQ-\d{4}-0010$/);
 
     expect(tx.tenants.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -97,6 +152,24 @@ describe("registration-service", () => {
     expect(tx.tenant_memberships.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "invited", role: "owner" }),
+      }),
+    );
+    expect(tx.tenant_subscriptions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenant_id: TENANT_ID,
+          plan_id: PLAN_ID,
+          status: "pending_approval",
+          payment_status: "pending",
+        }),
+      }),
+    );
+    expect(tx.tenant_subscription_history.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenant_subscription_id: SUB_ID,
+          action: "REQUESTED",
+        }),
       }),
     );
     expect(tx.platform_notifications.createMany).toHaveBeenCalledTimes(1);

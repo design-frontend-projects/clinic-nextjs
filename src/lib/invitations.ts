@@ -59,19 +59,51 @@ function createAnonClient() {
 }
 
 function formatAdminCreateUserError(
-  error: { message?: string; status?: number } | null,
+  error: { message?: string; status?: number; code?: string } | null,
 ): Error {
-  const message = error?.message || "Failed to create user account";
+  const rawMessage = typeof error?.message === "string" ? error.message.trim() : "";
+  const isOpaque =
+    !rawMessage || rawMessage === "{}" || rawMessage === "[object Object]";
+  const lowerMsg = rawMessage.toLowerCase();
+
+  console.error("[invitations] Supabase admin.createUser failed:", {
+    status: error?.status,
+    code: error?.code,
+    message: rawMessage || undefined,
+  });
+
   if (
-    message.toLowerCase().includes("user not allowed") ||
+    error?.code === "email_exists" ||
+    lowerMsg.includes("already been registered") ||
+    lowerMsg.includes("already exists") ||
+    lowerMsg.includes("duplicate")
+  ) {
+    return new Error(
+      "An account with this email already exists. Please sign in or track your existing request.",
+    );
+  }
+
+  if (
+    lowerMsg.includes("user not allowed") ||
     error?.status === 401 ||
     error?.status === 403
   ) {
     return new Error(
-      `Supabase Auth admin rejected user creation (${message}). Verify that SUPABASE_SERVICE_ROLE_KEY is set to your project's service_role or sb_secret_ key (not the anon/publishable key).`,
+      `Supabase Auth admin rejected user creation (${rawMessage || "unauthorized"}). Verify that SUPABASE_SERVICE_ROLE_KEY is set to your project's service_role or sb_secret_ key (not the anon/publishable key).`,
     );
   }
-  return new Error(message);
+
+  if (
+    isOpaque ||
+    error?.code === "unexpected_failure" ||
+    (typeof error?.status === "number" && error.status >= 500)
+  ) {
+    return new Error(
+      "Unable to create your account right now due to an authentication service error. Please try again.",
+    );
+  }
+
+  return new Error(rawMessage);
 }
 
 /**
@@ -147,8 +179,14 @@ export async function deleteAuthUser(userId: string): Promise<void> {
  * — there is no FK cascade — and then the auth user, avoiding orphaned records.
  */
 export async function rollbackAuthUser(userId: string): Promise<void> {
-  const { prisma } = await import("@/lib/prisma");
   try {
+    const { prismaCore } = await import("@/lib/db/core-prisma");
+    await prismaCore.users.deleteMany({ where: { auth_user_id: userId } });
+  } catch (error) {
+    console.error("Failed to clean up orphaned core user during rollback:", error);
+  }
+  try {
+    const { prisma } = await import("@/lib/prisma");
     await prisma.profiles.deleteMany({ where: { auth_user_id: userId } });
   } catch (error) {
     console.error("Failed to clean up orphaned profile during rollback:", error);

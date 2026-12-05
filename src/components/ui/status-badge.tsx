@@ -35,7 +35,15 @@ export type StatusVariant =
   | "archived"
   | "deceased"
   | "past_due"
-  | "stopped";
+  | "stopped"
+  | "provisioning"
+  | "open"
+  | "partially_paid"
+  | "overdue"
+  | "void"
+  | "succeeded"
+  | "failed"
+  | "grace_period";
 
 export const statusConfig: Record<
   StatusVariant,
@@ -172,6 +180,38 @@ export const statusConfig: Record<
   stopped: {
     label: "Stopped",
     className: "bg-accent-red-soft text-accent-red",
+  },
+  provisioning: {
+    label: "Provisioning",
+    className: "bg-accent-blue-soft text-accent-blue",
+  },
+  open: {
+    label: "Open",
+    className: "bg-accent-blue-soft text-accent-blue",
+  },
+  partially_paid: {
+    label: "Partially Paid",
+    className: "bg-accent-yellow-soft text-accent-yellow",
+  },
+  overdue: {
+    label: "Overdue",
+    className: "bg-accent-red-soft text-accent-red",
+  },
+  void: {
+    label: "Void",
+    className: "bg-muted text-muted-foreground",
+  },
+  succeeded: {
+    label: "Succeeded",
+    className: "bg-accent-green-soft text-accent-green",
+  },
+  failed: {
+    label: "Failed",
+    className: "bg-accent-red-soft text-accent-red",
+  },
+  grace_period: {
+    label: "Grace Period",
+    className: "bg-accent-yellow-soft text-accent-yellow",
   },
 };
 

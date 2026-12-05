@@ -112,7 +112,13 @@
       "trackExistingRequest": "تتبع طلب حالي",
       "specialtyLabel": "تخصص العيادة *",
       "specialtyPlaceholder": "اختر التخصص الطبي الأساسي للعيادة",
-      "loadingSpecialties": "جاري تحميل التخصصات..."
+      "loadingSpecialties": "جاري تحميل التخصصات...",
+      "checkingEmail": "جارٍ التحقق من توفر البريد الإلكتروني...",
+      "emailAvailable": "البريد الإلكتروني متاح",
+      "passwordHint": "8 أحرف على الأقل تتضمن حرفاً ورقماً.",
+      "conflictSignInLink": "تسجيل الدخول إلى الحساب الحالي",
+      "conflictTrackRequestLink": "تتبع حالة الطلب الحالي",
+      "unexpectedError": "تعذر إرسال طلبك حالياً. يرجى المحاولة مرة أخرى."
     },
     "requestStatus": {
       "title": "تتبع حالة الطلب",
@@ -133,7 +139,13 @@
       "signInButton": "تسجيل الدخول الآن",
       "backToSignIn": "العودة لتسجيل الدخول",
       "backToSignUp": "تقديم طلب جديد",
-      "lifetime": "مدى الحياة"
+      "lifetime": "مدى الحياة",
+      "invoiceSectionTitle": "أحدث فاتورة اشتراك",
+      "invoiceNumberLabel": "رقم الفاتورة",
+      "invoiceStatusLabel": "حالة الفاتورة",
+      "invoiceAmountLabel": "المبلغ الإجمالي",
+      "invoicePaidLabel": "المبلغ المدفوع",
+      "invoiceDueDateLabel": "تاريخ الاستحقاق"
     },
     "common": {
       "showPassword": "إظهار كلمة المرور",
@@ -1941,7 +1953,15 @@
       "deceased": "متوفى",
       "past_due": "متأخر السداد",
       "confirmed": "مؤكد",
-      "stopped": "متوقف"
+      "stopped": "متوقف",
+      "provisioning": "قيد التجهيز",
+      "open": "مفتوحة",
+      "partially_paid": "مدفوعة جزئياً",
+      "overdue": "متأخرة السداد",
+      "void": "ملغاة",
+      "succeeded": "ناجحة",
+      "failed": "فاشلة",
+      "grace_period": "فترة سماح"
     },
     "gender": {
       "male": "ذكر",

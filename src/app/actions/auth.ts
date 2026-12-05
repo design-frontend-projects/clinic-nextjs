@@ -1,24 +1,22 @@
 "use server";
 
-import { randomUUID } from "crypto";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { ClinicStatus, UserStatus } from "@prisma/client";
 import * as z from "zod";
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
 import { getSupabaseSession, getTenantInfo } from "@/lib/auth";
 import { isSecureCookieContext } from "@/lib/cookie-options";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { roleHomePath, DEFAULT_HOME_PATH } from "@/lib/role-routes";
 import { canRunClinicOnboarding } from "@/lib/role-resolution";
 import { createUserAccountWithPassword, rollbackAuthUser } from "@/lib/invitations";
-import { planToLegacyTier } from "@/lib/subscription-provisioning";
-import { formatRequestRef } from "@/lib/tenant-access";
-import { fetchTenantAccountSnapshot } from "@/lib/tenant-subscription-snapshot";
+import { submitTenantRegistration } from "@/lib/provisioning/registration-service";
+import { checkTenantOwnerEmailInCore } from "@/lib/provisioning/tenant-existence";
 import {
   checkRequestStatusSchema,
   tenantRequestSchema,
   type CheckRequestStatusData,
+  type CheckTenantEmailAvailabilityResult,
   type CompleteSignInResult,
   type RequestTenantAccountResult,
   type TenantRequestFormData,
@@ -172,13 +170,77 @@ export async function getPostSignInRedirect(): Promise<string> {
   return resolveFallbackRedirectPath();
 }
 
+function mapZodFieldErrors(
+  issues: z.ZodIssue[],
+): Partial<Record<keyof TenantRequestFormData, string>> {
+  const fieldErrors: Partial<Record<keyof TenantRequestFormData, string>> = {};
+  for (const issue of issues) {
+    const field = issue.path[0];
+    if (typeof field === "string" && !(field in fieldErrors)) {
+      fieldErrors[field as keyof TenantRequestFormData] = issue.message;
+    }
+  }
+  return fieldErrors;
+}
+
+function sanitizeActionErrorMessage(raw: unknown, fallback: string): string {
+  if (raw instanceof Error) {
+    const msg = raw.message.trim();
+    if (msg && msg !== "{}" && msg !== "[object Object]") {
+      return msg;
+    }
+  }
+  return fallback;
+}
+
 /**
- * Submit a new self-service tenant account request.
- * Creates the Supabase Auth user with the applicant's chosen password (without
- * establishing a browser session), provisions the clinic in `under_review`
- * status with a unique sequential reference number (`REQ-YYYY-NNNN`), creates
- * an `inactive` owner profile and `pending_approval` subscription, and alerts
- * all active `app_owner` users via in-app notifications.
+ * Read-only availability check against `clinic_core` used on `/sign-up`
+ * email blur. Never exposes clinic names or request references.
+ */
+export async function checkTenantEmailAvailabilityAction(
+  email: string,
+): Promise<CheckTenantEmailAvailabilityResult> {
+  try {
+    const parsed = z
+      .string()
+      .trim()
+      .email("Please enter a valid email address")
+      .max(254, "Email address must be 254 characters or fewer")
+      .safeParse(email);
+    if (!parsed.success) {
+      return {
+        available: null,
+        error: parsed.error.issues[0]?.message || "Please enter a valid email address",
+      };
+    }
+
+    const res = await checkTenantOwnerEmailInCore(parsed.data, {
+      cleanupOrphan: false,
+    });
+    if (res.exists) {
+      return {
+        available: false,
+        conflictCode: res.conflictCode,
+        message: res.message,
+      };
+    }
+    return { available: true };
+  } catch (error) {
+    console.error("[auth] checkTenantEmailAvailabilityAction error:", error);
+    return {
+      available: null,
+      error: "Unable to verify email availability right now.",
+    };
+  }
+}
+
+/**
+ * Submit a new self-service tenant account request backed by `clinic_core`.
+ * Checks owner email existence in `clinic_core` (auto-cleaning verified
+ * orphaned `clinic_core.users` rows), creates the Supabase Auth user with the
+ * applicant's password, provisions the unprovisioned tenant + registration +
+ * `pending_approval` subscription in `clinic_core`, and notifies platform
+ * administrators.
  */
 export async function requestTenantAccountAction(
   data: TenantRequestFormData,
@@ -186,38 +248,47 @@ export async function requestTenantAccountAction(
   try {
     const parsed = tenantRequestSchema.safeParse(data);
     if (!parsed.success) {
-      return { error: parsed.error.issues[0]?.message || "Validation error" };
+      return {
+        error: parsed.error.issues[0]?.message || "Validation error",
+        fieldErrors: mapZodFieldErrors(parsed.error.issues),
+      };
     }
     const input = parsed.data;
     const normalizedEmail = input.email.trim().toLowerCase();
 
-    const [existingProfile, plan, specialty] = await Promise.all([
-      prisma.profiles.findFirst({
-        where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    const [emailCheck, plan, specialty] = await Promise.all([
+      checkTenantOwnerEmailInCore(normalizedEmail, { cleanupOrphan: true }),
+      prismaCore.subscription_plans.findFirst({
+        where: {
+          id: input.planId,
+          status: "active",
+          is_public: true,
+          deleted_at: null,
+        },
         select: { id: true },
       }),
-      prisma.subscription_plans.findFirst({
-        where: { id: input.planId, status: "active", deleted_at: null },
-      }),
-      prisma.specialties.findFirst({
+      prismaCore.specialties.findFirst({
         where: { id: input.specialtyId, is_active: true },
-        select: { id: true, name: true },
+        select: { id: true },
       }),
     ]);
 
-    if (existingProfile) {
+    if (emailCheck.exists) {
       return {
-        error:
-          "An account or request with this email already exists. Use Track Request Status or Sign In.",
+        error: emailCheck.message,
+        fieldErrors: { email: emailCheck.message },
+        conflictCode: emailCheck.conflictCode,
       };
     }
 
     if (!plan) {
-      return { error: "Selected subscription plan is not available." };
+      const msg = "Selected subscription plan is not available.";
+      return { error: msg, fieldErrors: { planId: msg } };
     }
 
     if (!specialty) {
-      return { error: "Selected clinic specialty is not available." };
+      const msg = "Selected clinic specialty is not available.";
+      return { error: msg, fieldErrors: { specialtyId: msg } };
     }
 
     let authUserId: string;
@@ -229,141 +300,39 @@ export async function requestTenantAccountAction(
       });
       authUserId = created.user.id;
     } catch (error) {
-      return {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to create account request.",
-      };
+      const message = sanitizeActionErrorMessage(
+        error,
+        "Failed to create account request.",
+      );
+      const isDuplicate = message.toLowerCase().includes("already exists");
+      return isDuplicate
+        ? {
+            error: message,
+            fieldErrors: { email: message },
+            conflictCode: "active_account",
+          }
+        : { error: message };
     }
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
-        const now = new Date();
-        const seqRows = await tx.$queryRaw<Array<{ nextval: bigint | number }>>`
-          SELECT nextval('public.tenant_request_ref_seq') AS nextval
-        `;
-        const seqValue = seqRows[0]?.nextval ?? Date.now();
-        const requestRef = formatRequestRef(seqValue, now.getUTCFullYear());
-
-        const clinic = await tx.clinics.create({
-          data: {
-            auth_user_id: authUserId,
-            is_primary: true,
-            name: input.clinicName,
-            registration_number: input.registrationNumber || null,
-            email: input.clinicEmail || null,
-            phone: input.clinicPhone || null,
-            specialty_id: specialty.id,
-            subscription_plan: planToLegacyTier(plan),
-            status: ClinicStatus.under_review,
-            request_ref: requestRef,
-          },
-        });
-
-        const ownerProfileData = {
-          tenant_id: clinic.id,
-          clinic_id: clinic.id,
-          full_name: input.fullName,
-          email: normalizedEmail,
-          phone: input.phone,
-          specialty: specialty.name,
-          role: "owner" as const,
-          is_owner: true,
-          status: UserStatus.inactive,
-          is_profile_completed: false,
-        };
-
-        const ownerProfile = await tx.profiles.upsert({
-          where: { auth_user_id: authUserId },
-          update: ownerProfileData,
-          create: { auth_user_id: authUserId, ...ownerProfileData },
-        });
-
-        await tx.doctor_specialties.createMany({
-          data: [{ profile_id: ownerProfile.id, specialty_id: specialty.id }],
-          skipDuplicates: true,
-        });
-
-        await tx.tenant_subscriptions.create({
-          data: {
-            tenant_id: authUserId,
-            plan_id: plan.id,
-            start_date: now,
-            end_date: null,
-            renewal_date: null,
-            status: "pending_approval",
-            billing_cycle: plan.billing_period,
-            price: plan.price,
-            currency: plan.currency,
-            payment_status: "pending",
-            grace_period_days: 7,
-          },
-        });
-
-        await tx.audit_logs.create({
-          data: {
-            tenant_id: clinic.id,
-            actor_id: ownerProfile.id,
-            actor_email: normalizedEmail,
-            action: "TENANT_REQUEST_SUBMITTED",
-            entity_type: "clinics",
-            entity_id: clinic.id,
-            new_values: {
-              request_ref: requestRef,
-              clinic_name: clinic.name,
-              owner_email: normalizedEmail,
-              plan_id: plan.id,
-              specialty_id: specialty.id,
-            },
-          },
-        });
-
-        const appOwners = await tx.profiles.findMany({
-          where: { role: "app_owner", status: UserStatus.active },
-          select: { id: true },
-        });
-
-        if (appOwners.length > 0) {
-          const groupId = randomUUID();
-          await tx.notifications.createMany({
-            data: appOwners.map((owner) => ({
-              tenant_id: clinic.id,
-              group_id: groupId,
-              sender_id: ownerProfile.id,
-              sender_role: "owner",
-              sender_name: input.fullName,
-              recipient_id: owner.id,
-              recipient_role: "app_owner",
-              title: "New tenant account request",
-              body: `${input.clinicName} (${requestRef}) requested the ${plan.name} plan and is awaiting review.`,
-              category: "system",
-              priority: "high",
-              deep_link: "/app-owner/tenants?tab=requests",
-              delivered_at: now,
-              created_by: ownerProfile.id,
-            })),
-            skipDuplicates: true,
-          });
-        }
-
-        const snapshot = await fetchTenantAccountSnapshot(tx, authUserId);
-        if (!snapshot.subscription) {
-          throw new Error("Created tenant subscription could not be loaded.");
-        }
-
-        return {
-          requestRef,
-          clinicName: clinic.name,
-          subscription: snapshot.subscription,
-          profile: snapshot.profile,
-        };
+      const result = await submitTenantRegistration({
+        authUserId,
+        ownerEmail: normalizedEmail,
+        ownerName: input.fullName,
+        ownerPhone: input.phone,
+        clinicName: input.clinicName,
+        registrationNumber: input.registrationNumber || null,
+        clinicEmail: input.clinicEmail || null,
+        clinicPhone: input.clinicPhone || null,
+        requestedPlanId: input.planId,
+        specialtyId: input.specialtyId,
       });
 
       return {
         success: true,
+        tenantCode: result.tenantCode,
         requestRef: result.requestRef,
-        clinicName: result.clinicName,
+        clinicName: input.clinicName,
         email: normalizedEmail,
         subscription: result.subscription,
         profile: result.profile,
@@ -384,7 +353,10 @@ export async function requestTenantAccountAction(
     }
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return { error: error.issues[0]?.message || "Validation error" };
+      return {
+        error: error.issues[0]?.message || "Validation error",
+        fieldErrors: mapZodFieldErrors(error.issues),
+      };
     }
     console.error("Request tenant account error:", error);
     return {
@@ -394,8 +366,8 @@ export async function requestTenantAccountAction(
 }
 
 /**
- * Public status lookup by reference number + owner email.
- * Requires both fields to match so external callers cannot enumerate clinics.
+ * Public status lookup by reference number + owner email backed by `clinic_core`.
+ * Requires both fields to match so external callers cannot enumerate tenants.
  */
 export async function checkTenantRequestStatusAction(
   data: CheckRequestStatusData,
@@ -409,51 +381,84 @@ export async function checkTenantRequestStatusAction(
     const normalizedRef = parsed.data.requestRef.trim().toUpperCase();
     const normalizedEmail = parsed.data.email.trim().toLowerCase();
 
-    const clinic = await prisma.clinics.findFirst({
+    const registration = await prismaCore.tenant_registrations.findFirst({
       where: {
         request_ref: { equals: normalizedRef, mode: "insensitive" },
       },
       include: {
-        staff_profiles: {
-          where: { role: "owner" },
-          select: { email: true, auth_user_id: true },
-          take: 1,
+        requested_plan: { select: { name: true } },
+        tenant: {
+          select: {
+            tenant_name: true,
+            status: true,
+            owner: { select: { email: true } },
+            subscription: {
+              select: {
+                payment_status: true,
+                start_date: true,
+                end_date: true,
+                plan: { select: { name: true } },
+              },
+            },
+            billing_invoices: {
+              orderBy: { issue_date: "desc" },
+              take: 1,
+              select: {
+                invoice_number: true,
+                status: true,
+                total_amount: true,
+                amount_paid: true,
+                currency: true,
+                due_date: true,
+                paid_at: true,
+              },
+            },
+          },
         },
       },
     });
 
-    const ownerEmail = clinic?.staff_profiles[0]?.email?.trim().toLowerCase();
-    if (!clinic || !ownerEmail || ownerEmail !== normalizedEmail) {
+    const applicantEmail = registration?.applicant_email?.trim().toLowerCase();
+    const ownerEmail = registration?.tenant?.owner?.email?.trim().toLowerCase();
+    const emailMatches =
+      Boolean(registration) &&
+      (applicantEmail === normalizedEmail || ownerEmail === normalizedEmail);
+
+    if (!registration || !emailMatches) {
       return {
         error:
           "No matching request found for that reference number and email.",
       };
     }
 
-    const ownerAuthUserId =
-      clinic.auth_user_id ?? clinic.staff_profiles[0]?.auth_user_id ?? null;
-    const tenantSubscription = ownerAuthUserId
-      ? await prisma.tenant_subscriptions.findUnique({
-          where: { tenant_id: ownerAuthUserId },
-          include: {
-            plan: { select: { name: true } },
-          },
-        })
-      : null;
+    const subscription = registration.tenant.subscription;
+    const rawInvoice = registration.tenant.billing_invoices[0] ?? null;
 
     return {
       success: true,
       request: {
-        requestRef: clinic.request_ref ?? normalizedRef,
-        clinicName: clinic.name,
-        status: clinic.status,
-        planName: tenantSubscription?.plan?.name ?? null,
-        submittedAt: clinic.created_at.toISOString(),
-        reviewedAt: clinic.reviewed_at?.toISOString() ?? null,
-        rejectionReason: clinic.rejection_reason ?? null,
-        paymentStatus: tenantSubscription?.payment_status ?? null,
-        startDate: tenantSubscription?.start_date?.toISOString() ?? null,
-        endDate: tenantSubscription?.end_date?.toISOString() ?? null,
+        requestRef: registration.request_ref,
+        clinicName: registration.clinic_name || registration.tenant.tenant_name,
+        status: registration.tenant.status,
+        planName:
+          subscription?.plan?.name ?? registration.requested_plan?.name ?? null,
+        submittedAt: registration.created_at.toISOString(),
+        reviewedAt: registration.reviewed_at?.toISOString() ?? null,
+        rejectionReason: registration.rejection_reason ?? null,
+        paymentStatus: subscription?.payment_status ?? null,
+        startDate: subscription?.start_date?.toISOString() ?? null,
+        endDate: subscription?.end_date?.toISOString() ?? null,
+        latestInvoice: rawInvoice
+          ? {
+              invoiceNumber: rawInvoice.invoice_number,
+              status: String(rawInvoice.status),
+              totalAmount: Number(rawInvoice.total_amount),
+              amountPaid: Number(rawInvoice.amount_paid),
+              currency: rawInvoice.currency,
+              dueDate: rawInvoice.due_date.toISOString(),
+              paidAt: rawInvoice.paid_at?.toISOString() ?? null,
+            }
+          : null,
       },
     };
   } catch (error) {
