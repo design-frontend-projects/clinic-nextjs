@@ -83,8 +83,9 @@ export function formatRequestRef(
  * workspace. Applies across both login (`completeSignIn`) and active sessions
  * (`getTenantInfo` / `requireTenantInfo` / `resolveDashboardTenant`).
  *
- * `app_owner` accounts are exempt from clinic, subscription, payment, and
- * inactive-profile gates, though a `blocked` profile is still denied. All
+ * `app_owner` accounts are exempt from clinic, subscription, and payment gates,
+ * while both `blocked` (`account_blocked`) and `inactive` (`account_inactive`)
+ * statuses are denied. All
  * clinic roles (owner, admin, doctor, staff, receptionist, pharmacist, patient)
  * are checked against:
  *  1. Profile status (`blocked` / `inactive`)
@@ -103,6 +104,9 @@ export function evaluateTenantAccess(
   }
 
   if (input.role === "app_owner") {
+    if (input.profileStatus === "inactive") {
+      return { allowed: false, code: "account_inactive" };
+    }
     return { allowed: true, warning: null };
   }
 

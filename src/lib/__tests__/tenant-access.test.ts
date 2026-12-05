@@ -42,17 +42,30 @@ describe("formatRequestRef", () => {
 });
 
 describe("evaluateTenantAccess", () => {
-  it("allows active/inactive app_owner regardless of clinic or subscription state", () => {
+  it("allows active app_owner regardless of clinic or subscription state", () => {
     const res = evaluateTenantAccess(
       makeInput({
         role: "app_owner",
-        profileStatus: "inactive",
+        profileStatus: "active",
         clinic: { status: "suspended", request_ref: null },
         subscription: null,
       }),
       BASE_NOW,
     );
     expect(res).toEqual({ allowed: true, warning: null });
+  });
+
+  it("denies inactive app_owner profiles with account_inactive", () => {
+    const res = evaluateTenantAccess(
+      makeInput({
+        role: "app_owner",
+        profileStatus: "inactive",
+        clinic: null,
+        subscription: null,
+      }),
+      BASE_NOW,
+    );
+    expect(res).toEqual({ allowed: false, code: "account_inactive" });
   });
 
   it("denies blocked app_owner profiles with account_blocked", () => {

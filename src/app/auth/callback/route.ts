@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { isSecureCookieContext } from "@/lib/cookie-options";
+import { loadCoreUserByAuthId } from "@/lib/platform-admin";
+import { isCorePlatformAdmin } from "@/lib/role-resolution";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { routing } from "@/i18n/routing";
 
@@ -84,16 +87,19 @@ export async function GET(request: Request) {
   );
 
   let exchangeError = false;
+  let authUserId: string | null = null;
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     exchangeError = Boolean(error);
+    authUserId = data?.user?.id ?? null;
   } else if (tokenHash && type) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       type,
       token_hash: tokenHash,
     });
     exchangeError = Boolean(error);
+    authUserId = data?.user?.id ?? null;
   } else {
     exchangeError = true;
   }
@@ -101,6 +107,33 @@ export async function GET(request: Request) {
   const publicOrigin = getPublicOrigin(request);
 
   if (!exchangeError) {
+    if (!isSafeNextPath(rawNext) && authUserId) {
+      try {
+        const coreUser = await loadCoreUserByAuthId(authUserId);
+        if (coreUser && isCorePlatformAdmin(coreUser)) {
+          if (coreUser.status === "active") {
+            const redirectResponse = NextResponse.redirect(
+              `${publicOrigin}/${routing.defaultLocale}/app-owner`,
+            );
+            redirectResponse.cookies.set("onboarding_complete", "1", {
+              httpOnly: true,
+              secure: await isSecureCookieContext(),
+              path: "/",
+              sameSite: "lax",
+            });
+            return redirectResponse;
+          }
+
+          await supabase.auth.signOut();
+          return NextResponse.redirect(
+            `${publicOrigin}/${routing.defaultLocale}/sign-in`,
+          );
+        }
+      } catch (err) {
+        console.error("[auth/callback] platform admin lookup failed:", err);
+      }
+    }
+
     return NextResponse.redirect(`${publicOrigin}${next}`);
   }
 

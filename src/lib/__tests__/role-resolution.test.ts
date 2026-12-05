@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   canRunClinicOnboarding,
   extractActiveRbacRoleNames,
+  isActiveCorePlatformAdmin,
   isAppOwnerRoleName,
+  isCorePlatformAdmin,
+  isValidPlatformAdminRole,
+  PLATFORM_ADMIN_ROLES,
   resolveEffectiveProfileRole,
 } from "../role-resolution";
 
@@ -88,6 +92,85 @@ describe("role-resolution", () => {
         "super_admin",
       );
       expect(resolveEffectiveProfileRole(null, [])).toBe("");
+    });
+
+    it("suppresses legacy app_owner elevation when allowLegacyAppOwner is false", () => {
+      expect(
+        resolveEffectiveProfileRole("app_owner", ["app_owner"], {
+          allowLegacyAppOwner: false,
+        }),
+      ).toBe("");
+      expect(
+        resolveEffectiveProfileRole("owner", ["App Owner"], {
+          allowLegacyAppOwner: false,
+        }),
+      ).toBe("owner");
+      expect(
+        resolveEffectiveProfileRole("doctor", [], {
+          allowLegacyAppOwner: false,
+        }),
+      ).toBe("doctor");
+    });
+  });
+
+  describe("clinic_core platform admin helpers", () => {
+    it("recognizes all PlatformAdminRole enum values", () => {
+      for (const role of PLATFORM_ADMIN_ROLES) {
+        expect(isValidPlatformAdminRole(role)).toBe(true);
+      }
+      expect(isValidPlatformAdminRole("owner")).toBe(false);
+      expect(isValidPlatformAdminRole("app_owner")).toBe(false);
+      expect(isValidPlatformAdminRole(null)).toBe(false);
+      expect(isValidPlatformAdminRole(undefined)).toBe(false);
+      expect(isValidPlatformAdminRole("")).toBe(false);
+    });
+
+    it("requires both is_platform_admin === true and a valid platform_role", () => {
+      for (const role of PLATFORM_ADMIN_ROLES) {
+        expect(
+          isCorePlatformAdmin({ is_platform_admin: true, platform_role: role }),
+        ).toBe(true);
+      }
+      expect(
+        isCorePlatformAdmin({ is_platform_admin: true, platform_role: null }),
+      ).toBe(false);
+      expect(
+        isCorePlatformAdmin({
+          is_platform_admin: true,
+          platform_role: "unknown_role",
+        }),
+      ).toBe(false);
+      expect(
+        isCorePlatformAdmin({
+          is_platform_admin: false,
+          platform_role: "platform_owner",
+        }),
+      ).toBe(false);
+      expect(isCorePlatformAdmin(null)).toBe(false);
+    });
+
+    it("requires status === active for isActiveCorePlatformAdmin", () => {
+      expect(
+        isActiveCorePlatformAdmin({
+          is_platform_admin: true,
+          platform_role: "platform_owner",
+          status: "active",
+        }),
+      ).toBe(true);
+      expect(
+        isActiveCorePlatformAdmin({
+          is_platform_admin: true,
+          platform_role: "platform_owner",
+          status: "inactive",
+        }),
+      ).toBe(false);
+      expect(
+        isActiveCorePlatformAdmin({
+          is_platform_admin: true,
+          platform_role: "platform_owner",
+          status: "blocked",
+        }),
+      ).toBe(false);
     });
   });
 

@@ -51,6 +51,10 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {},
 }));
 
+vi.mock("@/lib/db/core-prisma", () => ({
+  prismaCore: {},
+}));
+
 import {
   clearSignOutCookies,
   completeSignIn,
@@ -246,6 +250,56 @@ describe("auth sign-in server actions resilience", () => {
     });
     expect(mockSupabaseSignOut).toHaveBeenCalledTimes(1);
     expect(mockCookieDelete).toHaveBeenCalledWith("onboarding_complete");
+  });
+
+  it("completeSignIn blocks an inactive clinic_core platform admin and signs out session", async () => {
+    mockGetTenantInfo.mockResolvedValueOnce({
+      clinicId: null,
+      role: "app_owner",
+      isPlatformAdmin: true,
+      platformRole: "platform_owner",
+      is_owner: false,
+      is_profile_completed: true,
+      access: { allowed: false, code: "account_inactive" },
+    });
+
+    const result = await completeSignIn();
+    expect(result).toEqual({
+      blocked: true,
+      access: { allowed: false, code: "account_inactive" },
+    });
+    expect(mockSupabaseSignOut).toHaveBeenCalledTimes(1);
+    expect(mockCookieDelete).toHaveBeenCalledWith("onboarding_complete");
+    expect(mockCookieDelete).toHaveBeenCalledWith("active_clinic_id");
+    expect(mockCookieDelete).toHaveBeenCalledWith("active_branch_id");
+  });
+
+  it("completeSignIn redirects an active clinic_core platform admin to /app-owner with onboarding_complete=1", async () => {
+    mockHeadersGet.mockImplementation((name: string) =>
+      name === "x-forwarded-proto" ? "https" : null,
+    );
+    mockGetTenantInfo.mockResolvedValueOnce({
+      clinicId: null,
+      role: "app_owner",
+      isPlatformAdmin: true,
+      platformRole: "platform_admin",
+      is_owner: false,
+      is_profile_completed: true,
+      access: { allowed: true, warning: null },
+    });
+
+    const result = await completeSignIn();
+    expect(result).toEqual({ blocked: false, redirectPath: "/app-owner" });
+    expect(mockCookieSet).toHaveBeenCalledWith(
+      "onboarding_complete",
+      "1",
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        path: "/",
+        sameSite: "lax",
+      }),
+    );
   });
 
   it("completeSignIn blocks sign-in, signs out session, and clears cookies when tenant access is denied", async () => {

@@ -51,6 +51,61 @@ export function extractActiveRbacRoleNames(
   return names;
 }
 
+export const PLATFORM_ADMIN_ROLES = [
+  "platform_owner",
+  "super_admin",
+  "platform_admin",
+  "billing_admin",
+  "support",
+] as const;
+
+export type PlatformAdminRoleName = (typeof PLATFORM_ADMIN_ROLES)[number];
+
+const PLATFORM_ADMIN_ROLE_SET = new Set<string>(PLATFORM_ADMIN_ROLES);
+
+export function isValidPlatformAdminRole(
+  role: string | null | undefined,
+): role is PlatformAdminRoleName {
+  return typeof role === "string" && PLATFORM_ADMIN_ROLE_SET.has(role);
+}
+
+/**
+ * Returns true when a `clinic_core.users` record is flagged as a platform admin
+ * with a valid non-null `platform_role`.
+ */
+export function isCorePlatformAdmin(
+  user:
+    | {
+        is_platform_admin?: boolean | null;
+        platform_role?: string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  return Boolean(
+    user &&
+      user.is_platform_admin === true &&
+      isValidPlatformAdminRole(user.platform_role),
+  );
+}
+
+/**
+ * Returns true when a `clinic_core.users` record is both a valid platform admin
+ * and currently active (`status === "active"`).
+ */
+export function isActiveCorePlatformAdmin(
+  user:
+    | {
+        is_platform_admin?: boolean | null;
+        platform_role?: string | null;
+        status?: string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  return isCorePlatformAdmin(user) && user?.status === "active";
+}
+
 /**
  * Resolve the canonical profile role from `profiles.role` plus any active
  * `user_roles -> roles.name` fallback assignments.
@@ -58,12 +113,18 @@ export function extractActiveRbacRoleNames(
 export function resolveEffectiveProfileRole(
   profileRole: string | null | undefined,
   activeRbacRoleNames: string[] = [],
+  options?: { allowLegacyAppOwner?: boolean },
 ): string {
+  const allowLegacyAppOwner = options?.allowLegacyAppOwner ?? true;
   if (
-    profileRole === "app_owner" ||
-    activeRbacRoleNames.some((name) => isAppOwnerRoleName(name))
+    allowLegacyAppOwner &&
+    (profileRole === "app_owner" ||
+      activeRbacRoleNames.some((name) => isAppOwnerRoleName(name)))
   ) {
     return "app_owner";
+  }
+  if (!allowLegacyAppOwner && profileRole === "app_owner") {
+    return "";
   }
   return profileRole ?? "";
 }

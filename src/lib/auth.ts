@@ -4,6 +4,8 @@ import { cache as reactCache } from "react";
 import { isBranchLockedRole, isMultiBranchRole } from "@/types/clinic.types";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import type { ClinicStatus } from "@prisma/client";
+import type { PlatformAdminRole } from "@/generated/prisma-core";
+import { loadCoreUserByAuthId } from "@/lib/platform-admin";
 import {
   evaluateTenantAccess,
   type TenantAccessDenied,
@@ -15,6 +17,8 @@ export interface TenantInfo {
   orgId: null;
   profileId: string;
   role: string;
+  isPlatformAdmin?: boolean;
+  platformRole?: PlatformAdminRole | null;
   fullName: string | null;
   email: string | null;
   profileStatus: string;
@@ -36,6 +40,7 @@ export interface TenantInfo {
 }
 import {
   extractActiveRbacRoleNames,
+  isCorePlatformAdmin,
   resolveEffectiveProfileRole,
 } from "@/lib/role-resolution";
 
@@ -104,6 +109,43 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
   if (!session?.user?.id) return null;
   const userId = session.user.id;
 
+  const coreUser = await loadCoreUserByAuthId(userId);
+  if (coreUser && isCorePlatformAdmin(coreUser)) {
+    const access = evaluateTenantAccess({
+      role: "app_owner",
+      profileStatus: coreUser.status,
+      clinic: null,
+      subscription: null,
+    });
+
+    return {
+      userId,
+      orgId: null,
+      profileId: coreUser.id,
+      role: "app_owner",
+      isPlatformAdmin: true,
+      platformRole: coreUser.platform_role,
+      fullName: coreUser.full_name,
+      email: coreUser.email,
+      profileStatus: coreUser.status,
+      is_profile_completed: true,
+      is_owner: false,
+      clinicId: null,
+      clinicName: null,
+      clinicStatus: null,
+      clinicSpecialtyId: null,
+      clinicSpecialtyName: null,
+      clinicSpecialtyNameAr: null,
+      clinicDiagramKey: null,
+      subscriptionPlan: "free",
+      branchId: null,
+      branchName: null,
+      branchLocked: false,
+      auth_user_id: userId,
+      access,
+    };
+  }
+
   // Import Prisma client from the shared lib.
   const { prisma } = await import("@/lib/prisma");
 
@@ -139,6 +181,7 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
   const effectiveRole = resolveEffectiveProfileRole(
     profile.role,
     extractActiveRbacRoleNames(profile.user_roles),
+    { allowLegacyAppOwner: coreUser === null },
   );
   const isPlatformAppOwner = effectiveRole === "app_owner";
 
@@ -418,6 +461,8 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     orgId: null,
     profileId: profile.id,
     role: effectiveRole,
+    isPlatformAdmin: isPlatformAppOwner,
+    platformRole: null,
     fullName: profile.full_name,
     email: profile.email,
     profileStatus: profile.status as string,

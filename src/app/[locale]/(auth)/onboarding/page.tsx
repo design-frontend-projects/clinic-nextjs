@@ -2,9 +2,11 @@ import { getLocale } from "next-intl/server";
 import { Metadata } from "next";
 import { redirect } from "@/i18n/routing";
 import { getSupabaseSession } from "@/lib/auth";
+import { loadCoreUserByAuthId } from "@/lib/platform-admin";
 import {
   canRunClinicOnboarding,
   extractActiveRbacRoleNames,
+  isCorePlatformAdmin,
   resolveEffectiveProfileRole,
 } from "@/lib/role-resolution";
 import { roleHomePath } from "@/lib/role-routes";
@@ -36,6 +38,14 @@ export default async function OnboardingPage({
   }
 
   const locale = await getLocale();
+  const coreUser = await loadCoreUserByAuthId(session.user.id);
+  if (coreUser && isCorePlatformAdmin(coreUser)) {
+    if (coreUser.status !== "active") {
+      return redirect({ href: "/sign-in", locale });
+    }
+    return redirect({ href: "/app-owner", locale });
+  }
+
   const { prisma } = await import("@/lib/prisma");
   const [profile, primaryClinic] = await Promise.all([
     prisma.profiles.findUnique({
@@ -74,6 +84,7 @@ export default async function OnboardingPage({
   const effectiveRole = resolveEffectiveProfileRole(
     profile.role,
     extractActiveRbacRoleNames(profile.user_roles),
+    { allowLegacyAppOwner: coreUser === null },
   );
 
   if (!canRunClinicOnboarding(effectiveRole)) {
