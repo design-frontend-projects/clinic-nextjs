@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocale, useTranslations } from "next-intl";
@@ -9,7 +9,11 @@ import { Loader2, Search } from "lucide-react";
 import { Link } from "@/i18n/routing";
 import { checkTenantRequestStatusAction } from "@/app/actions/auth";
 import {
-  checkRequestStatusSchema,
+  mapRequestStatusErrorKey,
+  type RequestStatusErrorKey,
+} from "@/lib/auth-errors";
+import {
+  createCheckRequestStatusSchema,
   type CheckRequestStatusData,
   type TenantRequestStatusDetails,
 } from "@/types/tenant-request.types";
@@ -22,34 +26,66 @@ export function RequestStatusChecker({ initialRef }: { initialRef?: string }) {
   const t = useTranslations("auth.requestStatus");
   const locale = useLocale();
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<RequestStatusErrorKey | null>(null);
   const [details, setDetails] = useState<TenantRequestStatusDetails | null>(
     null,
+  );
+
+  const validationSchema = useMemo(
+    () =>
+      createCheckRequestStatusSchema({
+        refRequired: t("validation.refRequired"),
+        emailInvalid: t("validation.emailInvalid"),
+      }),
+    [t],
   );
 
   const {
     register,
     handleSubmit,
+    trigger,
     formState: { errors },
   } = useForm<CheckRequestStatusData>({
-    resolver: zodResolver(checkRequestStatusSchema),
+    resolver: zodResolver(validationSchema),
     defaultValues: {
       requestRef: initialRef ?? "",
       email: "",
     },
   });
 
+  const errorsRef = useRef(errors);
+  const prevLocaleRef = useRef(locale);
+
+  useEffect(() => {
+    errorsRef.current = errors;
+  }, [errors]);
+
+  useEffect(() => {
+    if (prevLocaleRef.current === locale) return;
+    prevLocaleRef.current = locale;
+
+    const clientFields = Object.entries(errorsRef.current)
+      .filter(([, err]) => err && err.type !== "server")
+      .map(([field]) => field as keyof CheckRequestStatusData);
+    if (clientFields.length > 0) {
+      void trigger(clientFields);
+    }
+  }, [locale, trigger]);
+
   const onSubmit = async (data: CheckRequestStatusData) => {
     setLoading(true);
-    setErrorMessage(null);
+    setErrorKey(null);
     try {
       const res = await checkTenantRequestStatusAction(data);
       if ("error" in res) {
         setDetails(null);
-        setErrorMessage(res.error);
+        setErrorKey(mapRequestStatusErrorKey(res.error));
         return;
       }
       setDetails(res.request);
+    } catch {
+      setDetails(null);
+      setErrorKey("errors.checkFailed");
     } finally {
       setLoading(false);
     }
@@ -96,12 +132,12 @@ export function RequestStatusChecker({ initialRef }: { initialRef?: string }) {
         </Button>
       </form>
 
-      {errorMessage && (
+      {errorKey && (
         <div
           role="alert"
           className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
         >
-          {errorMessage}
+          {t(errorKey)}
         </div>
       )}
 

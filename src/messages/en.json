@@ -120,7 +120,41 @@
       "passwordHint": "At least 8 characters including a letter and a number.",
       "conflictSignInLink": "Sign in to existing account",
       "conflictTrackRequestLink": "Track existing request",
-      "unexpectedError": "Unable to submit your request right now. Please try again."
+      "unexpectedError": "Unable to submit your request right now. Please try again.",
+      "validation": {
+        "fullNameMin": "Full name must be at least 2 characters",
+        "fullNameMax": "Full name must be 160 characters or fewer",
+        "emailInvalid": "Please enter a valid email address",
+        "emailMax": "Email address must be 254 characters or fewer",
+        "phoneInvalid": "Please enter a valid phone number",
+        "passwordMin": "Password must be at least 8 characters",
+        "passwordMax": "Password must be 128 characters or fewer",
+        "passwordComplexity": "Password must include at least one letter and one number",
+        "confirmPasswordRequired": "Please confirm your password",
+        "passwordsMismatch": "Passwords do not match",
+        "clinicNameMin": "Clinic name must be at least 2 characters",
+        "clinicNameMax": "Clinic name must be 160 characters or fewer",
+        "registrationNumberMax": "Registration number must be 80 characters or fewer",
+        "clinicEmailInvalid": "Please enter a valid clinic email",
+        "clinicEmailMax": "Clinic email must be 254 characters or fewer",
+        "clinicPhoneInvalid": "Please enter a valid clinic phone number",
+        "specialtyRequired": "Please select a clinic specialty",
+        "planRequired": "Please select a subscription plan"
+      },
+      "errors": {
+        "emailConflictPending": "A clinic account request with this email is already pending review. Use Track Request Status to check its progress.",
+        "emailConflictRejected": "A previous clinic account request with this email was declined. Use Track Request Status for details or contact support.",
+        "emailConflictInactive": "An account with this email already exists and is currently inactive. Please contact platform support.",
+        "emailConflictExists": "An account with this email already exists. Please sign in instead.",
+        "planUnavailable": "Selected subscription plan is not available.",
+        "specialtyUnavailable": "Selected clinic specialty is not available.",
+        "createAccountFailed": "Failed to create account request. Please try again.",
+        "authServiceError": "Unable to create your account right now due to an authentication service error. Please try again.",
+        "submitFailed": "Failed to submit account request. Please try again.",
+        "validationFailed": "Please review the highlighted fields and try again.",
+        "copyRefFailed": "Unable to copy reference number. Please copy it manually.",
+        "unexpected": "Unable to submit your request right now. Please try again."
+      }
     },
     "requestStatus": {
       "title": "Track Account Request",
@@ -147,7 +181,16 @@
       "invoiceStatusLabel": "Invoice Status",
       "invoiceAmountLabel": "Total Amount",
       "invoicePaidLabel": "Amount Paid",
-      "invoiceDueDateLabel": "Due Date"
+      "invoiceDueDateLabel": "Due Date",
+      "validation": {
+        "refRequired": "Reference number is required",
+        "emailInvalid": "Please enter a valid email address"
+      },
+      "errors": {
+        "notFound": "No matching request found for that reference number and email.",
+        "invalidInput": "Please enter a valid reference number and email address.",
+        "checkFailed": "Unable to check request status right now. Please try again."
+      }
     },
     "common": {
       "showPassword": "Show password",

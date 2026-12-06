@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +19,14 @@ import {
   getPublicSpecialtiesAction,
 } from "@/app/actions/public";
 import {
-  tenantRequestSchema,
+  mapSignUpErrorKey,
+  mapSignUpFieldErrorKey,
+  mapTenantEmailConflictKey,
+  type SignUpErrorKey,
+  type TenantEmailConflictErrorKey,
+} from "@/lib/auth-errors";
+import {
+  createTenantRequestSchema,
   type TenantEmailConflictCode,
   type TenantRequestFormData,
 } from "@/types/tenant-request.types";
@@ -53,15 +60,6 @@ type SubmittedRequest = {
 
 const emailCheckSchema = z.string().trim().email();
 
-function sanitizeUiErrorMessage(raw: unknown, fallback: string): string {
-  if (typeof raw !== "string") return fallback;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "{}" || trimmed === "[object Object]") {
-    return fallback;
-  }
-  return trimmed;
-}
-
 function getConflictActionLink(
   code: TenantEmailConflictCode | undefined,
 ): { href: "/request-status" | "/sign-in"; key: "conflictTrackRequestLink" | "conflictSignInLink" } | null {
@@ -79,7 +77,7 @@ type EmailCheckState = {
   status: "idle" | "checking" | "available" | "taken";
   checkedEmail: string;
   conflictCode?: TenantEmailConflictCode;
-  message?: string;
+  errorKey?: TenantEmailConflictErrorKey;
 };
 
 export function SignUpForm({ planId }: { planId?: string }) {
@@ -92,7 +90,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
   const [submitted, setSubmitted] = useState<SubmittedRequest | null>(null);
   const [copied, setCopied] = useState(false);
   const [submitError, setSubmitError] = useState<{
-    message: string;
+    errorKey: SignUpErrorKey;
     conflictCode?: TenantEmailConflictCode;
   } | null>(null);
   const [emailCheck, setEmailCheck] = useState<EmailCheckState>({
@@ -100,6 +98,31 @@ export function SignUpForm({ planId }: { planId?: string }) {
     checkedEmail: "",
   });
   const emailCheckSeqRef = useRef(0);
+
+  const validationSchema = useMemo(
+    () =>
+      createTenantRequestSchema({
+        fullNameMin: t("validation.fullNameMin"),
+        fullNameMax: t("validation.fullNameMax"),
+        emailInvalid: t("validation.emailInvalid"),
+        emailMax: t("validation.emailMax"),
+        phoneInvalid: t("validation.phoneInvalid"),
+        passwordMin: t("validation.passwordMin"),
+        passwordMax: t("validation.passwordMax"),
+        passwordComplexity: t("validation.passwordComplexity"),
+        confirmPasswordRequired: t("validation.confirmPasswordRequired"),
+        passwordsMismatch: t("validation.passwordsMismatch"),
+        clinicNameMin: t("validation.clinicNameMin"),
+        clinicNameMax: t("validation.clinicNameMax"),
+        registrationNumberMax: t("validation.registrationNumberMax"),
+        clinicEmailInvalid: t("validation.clinicEmailInvalid"),
+        clinicEmailMax: t("validation.clinicEmailMax"),
+        clinicPhoneInvalid: t("validation.clinicPhoneInvalid"),
+        specialtyRequired: t("validation.specialtyRequired"),
+        planRequired: t("validation.planRequired"),
+      }),
+    [t],
+  );
 
   const { data: plans = [], isLoading: plansLoading } = useQuery({
     queryKey: ["public-plans"],
@@ -120,10 +143,11 @@ export function SignUpForm({ planId }: { planId?: string }) {
     setValue,
     setError,
     clearErrors,
+    trigger,
     watch,
     formState: { errors },
   } = useForm<TenantRequestFormData>({
-    resolver: zodResolver(tenantRequestSchema),
+    resolver: zodResolver(validationSchema),
     defaultValues: {
       fullName: "",
       email: "",
@@ -138,6 +162,40 @@ export function SignUpForm({ planId }: { planId?: string }) {
       planId: planId ?? "",
     },
   });
+
+  const errorsRef = useRef(errors);
+  const emailCheckRef = useRef(emailCheck);
+  const prevLocaleRef = useRef(locale);
+
+  useEffect(() => {
+    errorsRef.current = errors;
+  }, [errors]);
+
+  useEffect(() => {
+    emailCheckRef.current = emailCheck;
+  }, [emailCheck]);
+
+  useEffect(() => {
+    if (prevLocaleRef.current === locale) return;
+    prevLocaleRef.current = locale;
+
+    const clientFields = Object.entries(errorsRef.current)
+      .filter(([, err]) => err && err.type !== "server")
+      .map(([field]) => field as keyof TenantRequestFormData);
+    if (clientFields.length > 0) {
+      void trigger(clientFields);
+    }
+
+    if (
+      emailCheckRef.current.status === "taken" &&
+      emailCheckRef.current.errorKey
+    ) {
+      setError("email", {
+        type: "server",
+        message: t(emailCheckRef.current.errorKey),
+      });
+    }
+  }, [locale, t, trigger, setError]);
 
   const selectedPlanId = watch("planId");
   const selectedSpecialtyId = watch("specialtyId");
@@ -181,13 +239,14 @@ export function SignUpForm({ planId }: { planId?: string }) {
         setEmailCheck({ status: "available", checkedEmail: normalized });
         clearErrors("email");
       } else if (res.available === false) {
+        const errorKey = mapTenantEmailConflictKey(res.conflictCode);
         setEmailCheck({
           status: "taken",
           checkedEmail: normalized,
           conflictCode: res.conflictCode,
-          message: res.message,
+          errorKey,
         });
-        setError("email", { type: "server", message: res.message });
+        setError("email", { type: "server", message: t(errorKey) });
       } else {
         setEmailCheck({ status: "idle", checkedEmail: "" });
       }
@@ -205,9 +264,10 @@ export function SignUpForm({ planId }: { planId?: string }) {
       emailCheck.status === "taken" &&
       emailCheck.checkedEmail === normalizedEmail
     ) {
-      const msg = emailCheck.message || t("unexpectedError");
-      setError("email", { type: "server", message: msg });
-      setSubmitError({ message: msg, conflictCode: emailCheck.conflictCode });
+      const errorKey: SignUpErrorKey =
+        emailCheck.errorKey ?? "errors.unexpected";
+      setError("email", { type: "server", message: t(errorKey) });
+      setSubmitError({ errorKey, conflictCode: emailCheck.conflictCode });
       return;
     }
 
@@ -215,16 +275,18 @@ export function SignUpForm({ planId }: { planId?: string }) {
     try {
       const result = await requestTenantAccountAction(data);
       if ("error" in result) {
-        const safeMessage = sanitizeUiErrorMessage(
-          result.error,
-          t("unexpectedError"),
-        );
+        const errorKey = mapSignUpErrorKey(result.error, result.conflictCode);
         if (result.fieldErrors) {
-          for (const [field, message] of Object.entries(result.fieldErrors)) {
-            if (message) {
+          for (const [field, rawMessage] of Object.entries(result.fieldErrors)) {
+            if (rawMessage) {
+              const fieldKey = mapSignUpFieldErrorKey(
+                field,
+                rawMessage,
+                result.conflictCode,
+              );
               setError(field as keyof TenantRequestFormData, {
                 type: "server",
-                message,
+                message: t(fieldKey),
               });
             }
           }
@@ -234,14 +296,14 @@ export function SignUpForm({ planId }: { planId?: string }) {
             status: "taken",
             checkedEmail: normalizedEmail,
             conflictCode: result.conflictCode,
-            message: safeMessage,
+            errorKey: mapTenantEmailConflictKey(result.conflictCode),
           });
         }
         setSubmitError({
-          message: safeMessage,
+          errorKey,
           conflictCode: result.conflictCode,
         });
-        toast.error(safeMessage);
+        toast.error(t(errorKey));
         return;
       }
       setSubmitted({
@@ -252,13 +314,10 @@ export function SignUpForm({ planId }: { planId?: string }) {
         profile: result.profile,
       });
       toast.success(t("requestSubmittedTitle"));
-    } catch (error: unknown) {
-      const safeMessage = sanitizeUiErrorMessage(
-        error instanceof Error ? error.message : undefined,
-        t("unexpectedError"),
-      );
-      setSubmitError({ message: safeMessage });
-      toast.error(safeMessage);
+    } catch {
+      const errorKey: SignUpErrorKey = "errors.unexpected";
+      setSubmitError({ errorKey });
+      toast.error(t(errorKey));
     } finally {
       setIsLoading(false);
     }
@@ -272,7 +331,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
       toast.success(t("copiedRef"));
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error(submitted.requestRef);
+      toast.error(t("errors.copyRefFailed"));
     }
   };
 
@@ -663,7 +722,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="space-y-1">
-            <p>{submitError.message}</p>
+            <p>{t(submitError.errorKey)}</p>
             {(() => {
               const actionLink = getConflictActionLink(submitError.conflictCode);
               if (!actionLink) return null;

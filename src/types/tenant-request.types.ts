@@ -18,58 +18,101 @@ export type TenantEmailConflictCode =
   | "platform_admin";
 
 /**
+ * Default English validation messages for `tenantRequestSchema`.
+ * Client forms pass localized strings via `createTenantRequestSchema`.
+ */
+export const DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES = {
+  fullNameMin: "Full name must be at least 2 characters",
+  fullNameMax: "Full name must be 160 characters or fewer",
+  emailInvalid: "Please enter a valid email address",
+  emailMax: "Email address must be 254 characters or fewer",
+  phoneInvalid: "Please enter a valid phone number",
+  passwordMin: "Password must be at least 8 characters",
+  passwordMax: "Password must be 128 characters or fewer",
+  passwordComplexity:
+    "Password must include at least one letter and one number",
+  confirmPasswordRequired: "Please confirm your password",
+  passwordsMismatch: "Passwords do not match",
+  clinicNameMin: "Clinic name must be at least 2 characters",
+  clinicNameMax: "Clinic name must be 160 characters or fewer",
+  registrationNumberMax: "Registration number must be 80 characters or fewer",
+  clinicEmailInvalid: "Please enter a valid clinic email",
+  clinicEmailMax: "Clinic email must be 254 characters or fewer",
+  clinicPhoneInvalid: "Please enter a valid clinic phone number",
+  specialtyRequired: "Please select a clinic specialty",
+  planRequired: "Please select a subscription plan",
+} as const;
+
+export type TenantRequestValidationMessages = Record<
+  keyof typeof DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES,
+  string
+>;
+
+/**
+ * Create a tenant account request Zod schema with optional localized messages.
+ * Keeps DB-synchronized constraints in a single place across client & server.
+ */
+export function createTenantRequestSchema(
+  messages: Partial<TenantRequestValidationMessages> = {},
+) {
+  const m = { ...DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES, ...messages };
+
+  return z
+    .object({
+      fullName: z
+        .string()
+        .trim()
+        .min(2, m.fullNameMin)
+        .max(160, m.fullNameMax),
+      email: z
+        .string()
+        .trim()
+        .email(m.emailInvalid)
+        .max(254, m.emailMax),
+      phone: requiredPhoneSchema(m.phoneInvalid),
+      password: z
+        .string()
+        .min(8, m.passwordMin)
+        .max(128, m.passwordMax)
+        .refine(
+          (val) => /[A-Za-z]/.test(val) && /\d/.test(val),
+          m.passwordComplexity,
+        ),
+      confirmPassword: z.string().min(8, m.confirmPasswordRequired),
+      clinicName: z
+        .string()
+        .trim()
+        .min(2, m.clinicNameMin)
+        .max(160, m.clinicNameMax),
+      registrationNumber: z
+        .string()
+        .trim()
+        .max(80, m.registrationNumberMax)
+        .optional()
+        .or(z.literal("")),
+      clinicEmail: z
+        .string()
+        .trim()
+        .email(m.clinicEmailInvalid)
+        .max(254, m.clinicEmailMax)
+        .optional()
+        .or(z.literal("")),
+      clinicPhone: optionalPhoneSchema(m.clinicPhoneInvalid),
+      specialtyId: z.string().uuid(m.specialtyRequired),
+      planId: z.string().uuid(m.planRequired),
+    })
+    .refine((val) => val.password === val.confirmPassword, {
+      message: m.passwordsMismatch,
+      path: ["confirmPassword"],
+    });
+}
+
+/**
  * Public self-service tenant account request payload submitted on `/sign-up`.
  * The applicant supplies their chosen password upfront; the account stays
  * `pending_approval` until a platform admin approves it.
  */
-export const tenantRequestSchema = z
-  .object({
-    fullName: z
-      .string()
-      .trim()
-      .min(2, "Full name must be at least 2 characters")
-      .max(160, "Full name must be 160 characters or fewer"),
-    email: z
-      .string()
-      .trim()
-      .email("Please enter a valid email address")
-      .max(254, "Email address must be 254 characters or fewer"),
-    phone: requiredPhoneSchema("Please enter a valid phone number"),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password must be 128 characters or fewer")
-      .refine(
-        (val) => /[A-Za-z]/.test(val) && /\d/.test(val),
-        "Password must include at least one letter and one number",
-      ),
-    confirmPassword: z.string().min(8, "Please confirm your password"),
-    clinicName: z
-      .string()
-      .trim()
-      .min(2, "Clinic name must be at least 2 characters")
-      .max(160, "Clinic name must be 160 characters or fewer"),
-    registrationNumber: z
-      .string()
-      .trim()
-      .max(80, "Registration number must be 80 characters or fewer")
-      .optional()
-      .or(z.literal("")),
-    clinicEmail: z
-      .string()
-      .trim()
-      .email("Please enter a valid clinic email")
-      .max(254, "Clinic email must be 254 characters or fewer")
-      .optional()
-      .or(z.literal("")),
-    clinicPhone: optionalPhoneSchema("Please enter a valid clinic phone number"),
-    specialtyId: z.string().uuid("Please select a clinic specialty"),
-    planId: z.string().uuid("Please select a subscription plan"),
-  })
-  .refine((val) => val.password === val.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
+export const tenantRequestSchema = createTenantRequestSchema();
 
 export type TenantRequestFormData = z.input<typeof tenantRequestSchema>;
 export type TenantRequestData = z.output<typeof tenantRequestSchema>;
@@ -99,11 +142,39 @@ export type RequestTenantAccountResult =
       conflictCode?: TenantEmailConflictCode;
     };
 
+/**
+ * Default English validation messages for `checkRequestStatusSchema`.
+ * Client forms pass localized strings via `createCheckRequestStatusSchema`.
+ */
+export const DEFAULT_CHECK_REQUEST_STATUS_VALIDATION_MESSAGES = {
+  refRequired: "Reference number is required",
+  emailInvalid: "Please enter a valid email address",
+} as const;
+
+export type CheckRequestStatusValidationMessages = Record<
+  keyof typeof DEFAULT_CHECK_REQUEST_STATUS_VALIDATION_MESSAGES,
+  string
+>;
+
+/**
+ * Create a request-status lookup Zod schema with optional localized messages.
+ */
+export function createCheckRequestStatusSchema(
+  messages: Partial<CheckRequestStatusValidationMessages> = {},
+) {
+  const m = {
+    ...DEFAULT_CHECK_REQUEST_STATUS_VALIDATION_MESSAGES,
+    ...messages,
+  };
+
+  return z.object({
+    requestRef: z.string().trim().min(3, m.refRequired),
+    email: z.string().trim().email(m.emailInvalid),
+  });
+}
+
 /** Public status lookup payload for `/request-status`. */
-export const checkRequestStatusSchema = z.object({
-  requestRef: z.string().trim().min(3, "Reference number is required"),
-  email: z.string().trim().email("Please enter a valid email address"),
-});
+export const checkRequestStatusSchema = createCheckRequestStatusSchema();
 
 export type CheckRequestStatusData = z.infer<typeof checkRequestStatusSchema>;
 
