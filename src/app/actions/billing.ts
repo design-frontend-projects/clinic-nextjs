@@ -7,7 +7,6 @@ import type { Prisma } from "@prisma/client";
 import {
   getTenantDb,
   runWithTenantSchema,
-  type TenantDbClient,
 } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import {
@@ -21,10 +20,15 @@ import {
 import { auditService } from "@/features/rbac/services/audit.service";
 import {
   computeCategoryDeductions,
-  isPolicyEligible,
   remainingVisits,
-  type ProviderDeductionRules,
 } from "@/lib/insurance";
+import {
+  buildInvoiceSnapshot,
+  createInvoiceInTx,
+  findEligiblePolicy,
+  round2,
+  toProviderDeductionRules,
+} from "@/lib/billing/invoice-service";
 import {
   assertSessionConnected,
   sendTextToPhone,
@@ -43,6 +47,7 @@ import {
   type InvoiceHistorySnapshot,
   type MarkInvoicePaidData,
   type MarkInvoicePaidResult,
+  type PatientAppointmentInvoiceOption,
   type UpdateInvoiceItemsData,
 } from "@/types/billing.types";
 import {
@@ -71,46 +76,6 @@ function revalidateBillingPages() {
   revalidatePath("/staff");
 }
 
-function buildInvoiceSnapshot(input: {
-  status: string;
-  totalAmount: number;
-  insuranceDeduction: number;
-  paidAmount: number;
-  items: Array<{
-    catalog_item_id?: string | null;
-    category: BillingItemCategory;
-    description: string;
-    quantity: number;
-    unit_price: number;
-    total_price: number;
-  }>;
-  paymentMethod?: string | null;
-  paymentAmount?: number | null;
-}): InvoiceHistorySnapshot {
-  const gross = round2(input.totalAmount);
-  const deduction = round2(input.insuranceDeduction);
-  const net = round2(Math.max(0, gross - deduction));
-  return {
-    status: input.status,
-    total_amount: gross,
-    insurance_deduction: deduction,
-    net_amount: net,
-    paid_amount: round2(input.paidAmount),
-    ...(input.paymentMethod ? { payment_method: input.paymentMethod } : {}),
-    ...(input.paymentAmount !== undefined && input.paymentAmount !== null
-      ? { payment_amount: round2(input.paymentAmount) }
-      : {}),
-    items: input.items.map((item) => ({
-      catalog_item_id: item.catalog_item_id ?? null,
-      category: item.category,
-      description: item.description,
-      quantity: item.quantity,
-      unit_price: round2(item.unit_price),
-      total_price: round2(item.total_price),
-    })),
-  };
-}
-
 async function mirrorInvoiceAudit(
   tenant: {
     clinicId: string;
@@ -137,98 +102,6 @@ async function mirrorInvoiceAudit(
   } catch {
     // Non-fatal: invoice_history holds the canonical invoice audit trail.
   }
-}
-
-type PolicyWithProvider = {
-  id: string;
-  policy_number: string | null;
-  is_active: boolean;
-  valid_from: Date | null;
-  valid_to: Date | null;
-  visits_used: number;
-  insurance_providers: {
-    name: string;
-    deduction_type: "fixed" | "percentage";
-    deduction_value: unknown;
-    consultation_deduction_type?: "fixed" | "percentage" | null;
-    consultation_deduction_value?: unknown;
-    lab_deduction_type?: "fixed" | "percentage" | null;
-    lab_deduction_value?: unknown;
-    pharmacy_deduction_type?: "fixed" | "percentage" | null;
-    pharmacy_deduction_value?: unknown;
-    covered_visits: number | null;
-    is_active: boolean;
-    deleted_at: Date | null;
-  };
-};
-
-function toProviderDeductionRules(
-  provider: PolicyWithProvider["insurance_providers"],
-): ProviderDeductionRules {
-  return {
-    deduction_type: provider.deduction_type,
-    deduction_value: Number(provider.deduction_value) || 0,
-    consultation_deduction_type: provider.consultation_deduction_type ?? null,
-    consultation_deduction_value:
-      provider.consultation_deduction_value !== null &&
-      provider.consultation_deduction_value !== undefined
-        ? Number(provider.consultation_deduction_value)
-        : null,
-    lab_deduction_type: provider.lab_deduction_type ?? null,
-    lab_deduction_value:
-      provider.lab_deduction_value !== null &&
-      provider.lab_deduction_value !== undefined
-        ? Number(provider.lab_deduction_value)
-        : null,
-    pharmacy_deduction_type: provider.pharmacy_deduction_type ?? null,
-    pharmacy_deduction_value:
-      provider.pharmacy_deduction_value !== null &&
-      provider.pharmacy_deduction_value !== undefined
-        ? Number(provider.pharmacy_deduction_value)
-        : null,
-  };
-}
-
-/**
- * The policy billing will use for a patient: the explicitly requested one, or
- * the first eligible policy (active provider + validity window + visits left).
- */
-async function findEligiblePolicy(
-  db: Pick<TenantDbClient, "patient_insurances">,
-  clinicId: string,
-  patientId: string,
-  policyId?: string,
-  allowCurrentVisitUsage: boolean = false,
-): Promise<PolicyWithProvider | null> {
-  const policies = await db.patient_insurances.findMany({
-    where: {
-      clinic_id: clinicId,
-      patient_id: patientId,
-      deleted_at: null,
-      ...(policyId ? { id: policyId } : {}),
-    },
-    include: { insurance_providers: true },
-    orderBy: { created_at: "asc" },
-  });
-
-  return (
-    policies.find((policy) =>
-      isPolicyEligible({
-        is_active: policy.is_active,
-        valid_from: policy.valid_from,
-        valid_to: policy.valid_to,
-        visits_used: allowCurrentVisitUsage
-          ? Math.max(0, policy.visits_used - 1)
-          : policy.visits_used,
-        provider: {
-          is_active:
-            policy.insurance_providers.is_active &&
-            policy.insurance_providers.deleted_at === null,
-          covered_visits: policy.insurance_providers.covered_visits,
-        },
-      }),
-    ) ?? null
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +295,79 @@ export async function getInsuranceDeductionPreview(
 // ---------------------------------------------------------------------------
 
 /**
+ * Fetch eligible appointments for a patient so the Billing page's Create
+ * Invoice dialog can require linking any visit invoice to an appointment.
+ */
+export async function getPatientAppointmentsForInvoicing(
+  patientId: string,
+): Promise<PatientAppointmentInvoiceOption[]> {
+  const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
+
+  if (!patientId) return [];
+
+  const rows = await db.appointments.findMany({
+    where: {
+      clinic_id: tenant.clinicId,
+      patient_id: patientId,
+      status: { notIn: ["cancelled", "no_show"] },
+      deleted_at: null,
+      ...(tenant.role === "doctor" ? { doctor_id: tenant.profileId } : {}),
+    },
+    include: {
+      profiles: { select: { full_name: true } },
+      billing_catalog_items: {
+        select: {
+          id: true,
+          name_en: true,
+          name_ar: true,
+          category: true,
+          price: true,
+        },
+      },
+      invoices: {
+        where: {
+          status: { not: "cancelled" },
+          deleted_at: null,
+        },
+        select: {
+          id: true,
+          status: true,
+          invoice_number: true,
+        },
+        take: 1,
+      },
+    },
+    orderBy: { appointment_date: "desc" },
+    take: 30,
+  });
+
+  return rows.map((row) => {
+    const activeInv = row.invoices[0] ?? null;
+    return {
+      id: row.id,
+      appointment_date: row.appointment_date.toISOString(),
+      status: row.status,
+      doctor_name: row.profiles?.full_name ?? null,
+      has_active_invoice: Boolean(activeInv),
+      active_invoice_status: activeInv?.status ?? null,
+      active_invoice_number: activeInv
+        ? activeInv.invoice_number || `INV-${activeInv.id.slice(0, 8).toUpperCase()}`
+        : null,
+      catalog_item: row.billing_catalog_items
+        ? {
+            id: row.billing_catalog_items.id,
+            name_en: row.billing_catalog_items.name_en,
+            name_ar: row.billing_catalog_items.name_ar,
+            category: row.billing_catalog_items.category as BillingItemCategory,
+            price: Number(row.billing_catalog_items.price),
+          }
+        : null,
+    };
+  });
+}
+
+/**
  * Create an invoice with line items; when insurance applies, atomically record
  * the insurer's share as a submitted claim (with category-aware deduction) and
  * consume one covered visit.
@@ -431,7 +377,7 @@ export async function createInvoice(
 ): Promise<CreateInvoiceResult> {
   try {
     const tenant = await requireBillingRole();
-  const db = getTenantDb(tenant.schemaName);
+    const db = getTenantDb(tenant.schemaName);
 
     const result = createInvoiceSchema.safeParse(data);
     if (!result.success) {
@@ -447,6 +393,8 @@ export async function createInvoice(
     const statusError = getInvoicePatientStatusError(patient);
     if (statusError) return { error: statusError };
 
+    let resolvedBranchId = tenant.branchId ?? null;
+
     if (parsed.appointment_id) {
       const appointment = await db.appointments.findFirst({
         where: {
@@ -455,7 +403,7 @@ export async function createInvoice(
           patient_id: parsed.patient_id,
           deleted_at: null,
         },
-        select: { id: true, doctor_id: true },
+        select: { id: true, doctor_id: true, branch_id: true },
       });
       if (!appointment) {
         return { error: "Appointment not found for this patient." };
@@ -468,6 +416,7 @@ export async function createInvoice(
           error: "Unauthorized: appointment is assigned to another doctor.",
         };
       }
+      resolvedBranchId = appointment.branch_id ?? resolvedBranchId;
 
       const existingForAppointment = await db.invoices.findFirst({
         where: {
@@ -507,105 +456,22 @@ export async function createInvoice(
       return { error: "Invoice total must be greater than zero." };
     }
 
-    const outcome = await db.$transaction(async (tx) => {
-      const invoiceId = randomUUID();
-
-      await tx.invoices.create({
-        data: {
-          id: invoiceId,
-          clinic_id: tenant.clinicId,
-          branch_id: tenant.branchId ?? null,
-          patient_id: parsed.patient_id,
-          appointment_id: parsed.appointment_id ?? null,
-          created_by: tenant.profileId,
-          invoice_type: parsed.invoice_type || "visit",
-          invoice_number: `INV-${invoiceId.slice(0, 8).toUpperCase()}`,
-          total_amount: gross,
-          status: "issued",
-        },
-      });
-
-      const createdItems = parsed.items.map((item) => ({
-        id: randomUUID(),
-        invoice_id: invoiceId,
-        clinic_id: tenant.clinicId,
-        catalog_item_id: item.catalog_item_id || null,
-        category: item.category ?? ("other" as BillingItemCategory),
-        description: item.description,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-        total_price: round2(item.quantity * item.unit_price),
-      }));
-
-      await tx.invoice_items.createMany({
-        data: createdItems,
-      });
-
-      let deduction = 0;
-      if (parsed.apply_insurance) {
-        const policy = await findEligiblePolicy(
-          tx,
-          tenant.clinicId,
-          parsed.patient_id,
-          parsed.patient_insurance_id,
-        );
-
-        if (policy) {
-          const rules = toProviderDeductionRules(policy.insurance_providers);
-          const computed = computeCategoryDeductions(
-            rules,
-            parsed.items.map((it) => ({
-              category: it.category ?? "other",
-              quantity: it.quantity,
-              unit_price: it.unit_price,
-            })),
-          );
-          deduction = computed.deduction;
-
-          if (deduction > 0) {
-            await tx.insurance_claims.create({
-              data: {
-                id: randomUUID(),
-                clinic_id: tenant.clinicId,
-                patient_id: parsed.patient_id,
-                insurance_id: policy.id,
-                invoice_id: invoiceId,
-                claim_amount: deduction,
-                status: "submitted",
-              },
-            });
-            await tx.patient_insurances.update({
-              where: { id: policy.id },
-              data: { visits_used: { increment: 1 } },
-            });
-          }
-        }
-      }
-
-      const snapshot = buildInvoiceSnapshot({
+    const outcome = await db.$transaction((tx) =>
+      createInvoiceInTx(tx, {
+        clinicId: tenant.clinicId,
+        branchId: resolvedBranchId,
+        patientId: parsed.patient_id,
+        appointmentId: parsed.appointment_id ?? null,
+        createdBy: tenant.profileId,
+        createdByName: tenant.fullName ?? null,
+        createdByRole: tenant.role,
+        invoiceType: parsed.invoice_type || "visit",
         status: "issued",
-        totalAmount: gross,
-        insuranceDeduction: deduction,
-        paidAmount: 0,
-        items: createdItems,
-      });
-
-      await tx.invoice_history.create({
-        data: {
-          clinic_id: tenant.clinicId,
-          invoice_id: invoiceId,
-          action: "created",
-          changed_by: tenant.profileId,
-          changed_by_name: tenant.fullName ?? null,
-          changed_by_role: tenant.role,
-          reason: null,
-          previous_data: undefined,
-          new_data: snapshot as unknown as Prisma.InputJsonValue,
-        },
-      });
-
-      return { invoiceId, deduction, snapshot };
-    });
+        items: parsed.items,
+        applyInsurance: parsed.apply_insurance,
+        patientInsuranceId: parsed.patient_insurance_id,
+      }),
+    );
 
     await mirrorInvoiceAudit(
       tenant,
@@ -621,9 +487,9 @@ export async function createInvoice(
     return {
       success: true,
       invoice_id: outcome.invoiceId,
-      gross,
+      gross: outcome.gross,
       deduction: outcome.deduction,
-      net: round2(gross - outcome.deduction),
+      net: outcome.net,
     };
   } catch (error) {
     if ((error as { code?: string })?.code === "P2002") {
@@ -893,6 +759,8 @@ export async function updateInvoiceItems(
       })),
     });
 
+    const nextStatus = existing.status === "draft" ? "issued" : existing.status;
+
     const outcome = await db.$transaction(async (tx) => {
       // Remove existing line items and insert the updated list
       await tx.invoice_items.deleteMany({
@@ -918,6 +786,7 @@ export async function updateInvoiceItems(
       await tx.invoices.update({
         where: { id: existing.id },
         data: {
+          status: nextStatus,
           total_amount: gross,
           updated_at: new Date(),
         },
@@ -978,7 +847,7 @@ export async function updateInvoiceItems(
       }
 
       const afterSnapshot = buildInvoiceSnapshot({
-        status: existing.status,
+        status: nextStatus,
         totalAmount: gross,
         insuranceDeduction: deduction,
         paidAmount: existingPaid,
@@ -1380,6 +1249,4 @@ export async function sendInvoiceEmail(
   }
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
+

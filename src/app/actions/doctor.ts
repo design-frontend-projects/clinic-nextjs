@@ -1,7 +1,9 @@
 "use server";
 
-import { getTenantDb } from "@/lib/db/tenant-context";
+import { getTenantDb, runWithTenantSchema } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
+import { auditService } from "@/features/rbac/services/audit.service";
+import { ensureAppointmentInvoiceInTx } from "@/lib/billing/invoice-service";
 import type { BillingItemCategory } from "@/types/billing.types";
 import type { BookingCatalogItemOption } from "@/types/booking.types";
 import { DOCTOR_PAGE_ROLES } from "@/types/clinic.types";
@@ -425,7 +427,25 @@ const createEncounterSchema = z.object({
   notes: z.string().trim().min(5, "Visit notes are required"),
   diagnosis: z.string().trim().optional(),
   treatment_plan: z.string().trim().optional(),
+  locale: z.enum(["en", "ar"]).optional(),
 });
+
+export type EncounterAutoInvoiceResult =
+  | {
+      status: "created";
+      invoiceId: string;
+      invoiceNumber: string;
+      invoiceStatus: "issued" | "draft";
+    }
+  | {
+      status: "existing";
+      invoiceId: string;
+      invoiceNumber: string;
+      invoiceStatus: string;
+    }
+  | {
+      status: "skipped";
+    };
 
 export async function createEncounter(
   patientId: string,
@@ -434,6 +454,7 @@ export async function createEncounter(
     notes: string;
     diagnosis?: string;
     treatment_plan?: string;
+    locale?: "en" | "ar";
   },
 ) {
   const tenant = await requireTenantInfo();
@@ -456,7 +477,21 @@ export async function createEncounter(
       patient_id: patientId,
       doctor_id: tenant.profileId,
     },
-    select: { id: true, status: true, branch_id: true },
+    select: {
+      id: true,
+      status: true,
+      branch_id: true,
+      billing_catalog_items: {
+        select: CATALOG_ITEM_SELECT,
+      },
+      patients: {
+        select: {
+          id: true,
+          status: true,
+          deleted_at: true,
+        },
+      },
+    },
   });
 
   if (!appointment) {
@@ -475,29 +510,92 @@ export async function createEncounter(
     );
   }
 
-  const encounter = await db.encounters.create({
-    data: {
-      clinic_id: tenant.clinicId,
-      branch_id: appointment.branch_id ?? tenant.branchId,
-      patient_id: patientId,
-      doctor_id: tenant.profileId,
-      appointment_id: appointment.id,
-      encounter_date: new Date(),
-      notes: input.notes,
-      diagnosis: input.diagnosis || null,
-    },
-  });
+  const { encounter, autoInvoiceOutcome } = await db.$transaction(
+    async (tx) => {
+      const createdEncounter = await tx.encounters.create({
+        data: {
+          clinic_id: tenant.clinicId,
+          branch_id: appointment.branch_id ?? tenant.branchId,
+          patient_id: patientId,
+          doctor_id: tenant.profileId,
+          appointment_id: appointment.id,
+          encounter_date: new Date(),
+          notes: input.notes,
+          diagnosis: input.diagnosis || null,
+        },
+      });
 
-  await db.appointments.update({
-    where: { id: appointment.id },
-    data: { status: "completed" },
-  });
+      await tx.appointments.update({
+        where: { id: appointment.id },
+        data: { status: "completed" },
+      });
+
+      const invoiceOutcome = await ensureAppointmentInvoiceInTx(tx, {
+        clinicId: tenant.clinicId,
+        branchId: appointment.branch_id ?? tenant.branchId ?? null,
+        appointmentId: appointment.id,
+        patient: appointment.patients ?? { id: patientId, status: "active", deleted_at: null },
+        bookedCatalogItem: appointment.billing_catalog_items ?? null,
+        createdBy: tenant.profileId,
+        createdByName: tenant.fullName ?? null,
+        createdByRole: tenant.role,
+        locale: input.locale ?? "en",
+      });
+
+      return {
+        encounter: createdEncounter,
+        autoInvoiceOutcome: invoiceOutcome,
+      };
+    },
+  );
+
+  if (autoInvoiceOutcome.status === "created") {
+    try {
+      await runWithTenantSchema(tenant.schemaName, () =>
+        auditService.logChange(tenant.clinicId, "invoice.created", {
+          actorId: tenant.profileId,
+          actorEmail: tenant.email ?? null,
+          entityType: "invoice",
+          entityId: autoInvoiceOutcome.invoiceId,
+          oldValues: null,
+          newValues: autoInvoiceOutcome.snapshot as unknown as Record<string, unknown>,
+        }),
+      );
+    } catch {
+      // Non-fatal: invoice_history holds the canonical invoice audit trail.
+    }
+    revalidatePath("/admin/billing");
+    revalidatePath("/doctor/billing");
+    revalidatePath("/staff/billing");
+    revalidatePath("/staff");
+  }
 
   revalidatePath(`/admin/patients/${patientId}`);
   revalidatePath(`/doctor/patients/${patientId}`);
   revalidatePath("/doctor/appointments");
   revalidatePath("/doctor");
-  return encounter;
+
+  const autoInvoice: EncounterAutoInvoiceResult =
+    autoInvoiceOutcome.status === "created"
+      ? {
+          status: "created",
+          invoiceId: autoInvoiceOutcome.invoiceId,
+          invoiceNumber: autoInvoiceOutcome.invoiceNumber,
+          invoiceStatus: autoInvoiceOutcome.invoiceStatus,
+        }
+      : autoInvoiceOutcome.status === "existing"
+        ? {
+            status: "existing",
+            invoiceId: autoInvoiceOutcome.invoiceId,
+            invoiceNumber: autoInvoiceOutcome.invoiceNumber,
+            invoiceStatus: autoInvoiceOutcome.invoiceStatus,
+          }
+        : { status: "skipped" };
+
+  return {
+    ...encounter,
+    autoInvoice,
+  };
 }
 
 const createLabOrderSchema = z.object({

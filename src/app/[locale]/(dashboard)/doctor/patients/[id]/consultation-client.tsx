@@ -29,6 +29,7 @@ import {
   BodyChartStudio,
   type BodyChartStudioHandle,
 } from "@/components/body-chart/body-chart-studio";
+import { attachAppointmentBodyChartToEncounter } from "@/app/actions/body-chart";
 import type { BookingCatalogItemOption } from "@/types/booking.types";
 import type { PatientBodyChartContext } from "@/types/body-chart.types";
 import { Badge } from "@/components/ui/badge";
@@ -749,16 +750,24 @@ export function ConsultationClient({
                     patientId={patient.id}
                     appointmentId={appointmentId}
                     onEncounterCreated={async (encounterId) => {
-                      if (
-                        attachChartOnEncounter &&
-                        bodyChartRef.current?.hasUnsavedChanges()
-                      ) {
-                        await bodyChartRef.current.saveSnapshot({
-                          encounterId,
-                          appointmentId,
-                          silent: true,
-                        });
+                      if (attachChartOnEncounter) {
+                        if (bodyChartRef.current?.hasUnsavedChanges()) {
+                          await bodyChartRef.current.saveSnapshot({
+                            encounterId,
+                            appointmentId,
+                            silent: true,
+                          });
+                        } else if (
+                          appointmentId &&
+                          bodyChartRef.current?.getLatestUnattachedAppointmentSnapshotId()
+                        ) {
+                          await attachAppointmentBodyChartToEncounter({
+                            appointmentId,
+                            encounterId,
+                          });
+                        }
                       }
+                      bodyChartRef.current?.clearDraftStorage();
                       router.refresh();
                     }}
                   />

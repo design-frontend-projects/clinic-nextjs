@@ -19,7 +19,7 @@ import { useTransition, useMemo } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 type EncounterFormValues = {
   diagnosis: string;
@@ -43,6 +43,7 @@ export function EncounterForm({
   onEncounterCreated,
 }: EncounterFormProps) {
   const t = useTranslations("pages.doctor.encounter");
+  const locale = useLocale();
   const [isPending, startTransition] = useTransition();
 
   const encounterSchema = useMemo(() => z.object({
@@ -66,15 +67,28 @@ export function EncounterForm({
         const encounter = await createEncounter(patientId, {
           ...data,
           appointment_id: appointmentId,
+          locale: locale === "ar" ? "ar" : "en",
         });
         if (onEncounterCreated && encounter?.id) {
           await onEncounterCreated(encounter.id);
         }
-        toast.success(
-          appointmentId
-            ? t("toastSavedAndCompleted")
-            : t("toastSaved"),
-        );
+        if (encounter?.autoInvoice?.status === "created") {
+          toast.success(
+            encounter.autoInvoice.invoiceStatus === "draft"
+              ? t("toastSavedWithDraftInvoice", {
+                  number: encounter.autoInvoice.invoiceNumber,
+                })
+              : t("toastSavedWithInvoice", {
+                  number: encounter.autoInvoice.invoiceNumber,
+                }),
+          );
+        } else {
+          toast.success(
+            appointmentId
+              ? t("toastSavedAndCompleted")
+              : t("toastSaved"),
+          );
+        }
         form.reset();
       } catch {
         toast.error(t("toastFailed"));

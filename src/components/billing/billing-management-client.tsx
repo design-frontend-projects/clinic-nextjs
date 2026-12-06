@@ -190,6 +190,15 @@ export function BillingManagementClient() {
             <p className="text-xs capitalize text-muted-foreground">
               {row.original.invoice_type || t("table.general")}
             </p>
+            {row.original.appointments && (
+              <p className="text-[11px] text-muted-foreground">
+                {t("table.appointment")}:{" "}
+                {format(
+                  new Date(row.original.appointments.appointment_date),
+                  "MMM d, h:mm a",
+                )}
+              </p>
+            )}
           </div>
         </div>
       ),

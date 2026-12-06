@@ -1326,6 +1326,8 @@
         "errDiagnosisRequired": "التشخيص مطلوب",
         "errNotesRequired": "ملاحظات الزيارة مطلوبة",
         "toastSavedAndCompleted": "تم حفظ الزيارة وإتمام الموعد بنجاح!",
+        "toastSavedWithInvoice": "تم حفظ الزيارة وإتمام الموعد وإنشاء الفاتورة {number} تلقائياً.",
+        "toastSavedWithDraftInvoice": "تم حفظ الزيارة وإتمام الموعد وإنشاء مسودة فاتورة {number} تلقائياً.",
         "toastSaved": "تم حفظ الزيارة بنجاح!",
         "toastFailed": "فشل حفظ الزيارة. يرجى المحاولة مرة أخرى.",
         "lblDiagnosis": "التشخيص",
@@ -2191,7 +2193,8 @@
         "patientPays": "يدفع المريض",
         "status": "الحالة",
         "paid": "المدفوع",
-        "date": "التاريخ"
+        "date": "التاريخ",
+        "appointment": "الموعد"
       },
       "tabs": {
         "invoices": "الفواتير",
@@ -2263,7 +2266,13 @@
         "paidEditWarning": "هذه الفاتورة مدفوعة بالفعل. ستبقى سجلات الدفع الحالية كما هي، وسيتم توثيق هذا التعديل بشكل دائم في سجل الفاتورة.",
         "editReasonLabel": "سبب تعديل الفاتورة المدفوعة",
         "editReasonPlaceholder": "وضّح سبب تعديل الفاتورة المدفوعة (3 أحرف على الأقل)...",
-        "editReasonRequired": "يرجى إدخال سبب التعديل (3 أحرف على الأقل)."
+        "editReasonRequired": "يرجى إدخال سبب التعديل (3 أحرف على الأقل).",
+        "appointmentLabel": "الموعد",
+        "selectAppointmentPlaceholder": "اختر الموعد...",
+        "noUninvoicedAppointments": "لا توجد مواعيد نشطة لهذا المريض. يرجى حجز موعد أولاً قبل إنشاء فاتورة زيارة.",
+        "appointmentRequired": "يرجى اختيار الموعد المرتبط بفاتورة الزيارة.",
+        "alreadyInvoicedTag": "يوجد فاتورة {number}",
+        "paidInvoiceTag": "مدفوعة"
       },
       "actions": {
         "editItems": "تعديل بنود الفاتورة",

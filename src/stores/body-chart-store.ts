@@ -15,6 +15,87 @@ interface DraftSnapshot {
   overallNotes: string;
 }
 
+export interface PersistedBodyChartDraft {
+  diagramKey: DiagramKey;
+  activeViewId?: string;
+  numberingMode?: NumberingMode;
+  animationsEnabled: boolean;
+  draftParts: Record<string, PartAnnotation>;
+  overallNotes: string;
+  shareWithPatient: boolean;
+  updatedAt: string;
+}
+
+const DRAFT_STORAGE_PREFIX = "clinic:body-chart-draft:";
+
+export function buildBodyChartDraftKey(
+  patientId: string,
+  appointmentId: string,
+  diagramKey: DiagramKey,
+): string {
+  return `${DRAFT_STORAGE_PREFIX}${patientId}:${appointmentId}:${diagramKey}`;
+}
+
+export function readBodyChartDraft(
+  scopeKey: string | null | undefined,
+): PersistedBodyChartDraft | null {
+  if (!scopeKey || typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(scopeKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedBodyChartDraft> | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.diagramKey) {
+      return null;
+    }
+    return {
+      diagramKey: parsed.diagramKey,
+      activeViewId: parsed.activeViewId,
+      numberingMode: parsed.numberingMode,
+      animationsEnabled:
+        typeof parsed.animationsEnabled === "boolean"
+          ? parsed.animationsEnabled
+          : true,
+      draftParts:
+        parsed.draftParts && typeof parsed.draftParts === "object"
+          ? cloneParts(parsed.draftParts)
+          : {},
+      overallNotes:
+        typeof parsed.overallNotes === "string" ? parsed.overallNotes : "",
+      shareWithPatient:
+        typeof parsed.shareWithPatient === "boolean"
+          ? parsed.shareWithPatient
+          : true,
+      updatedAt:
+        typeof parsed.updatedAt === "string"
+          ? parsed.updatedAt
+          : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeBodyChartDraft(
+  scopeKey: string | null | undefined,
+  draft: PersistedBodyChartDraft,
+): void {
+  if (!scopeKey || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(scopeKey, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota or restricted context errors
+  }
+}
+
+export function clearBodyChartDraft(scopeKey: string | null | undefined): void {
+  if (!scopeKey || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(scopeKey);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 interface BodyChartState {
   diagramKey: DiagramKey;
   activeViewId: string | undefined;
@@ -29,6 +110,7 @@ interface BodyChartState {
   overallNotes: string;
   shareWithPatient: boolean;
   viewingVersionId: string | null;
+  draftScopeKey: string | null;
   isDirty: boolean;
   past: DraftSnapshot[];
   future: DraftSnapshot[];
@@ -39,8 +121,10 @@ interface BodyChartState {
     overallNotes?: string | null;
     shareWithPatient?: boolean;
     viewingVersionId?: string | null;
+    draftScopeKey?: string | null;
     markDirty?: boolean;
   }) => void;
+  setDraftScopeKey: (scopeKey: string | null) => void;
   selectPart: (partId: string | null) => void;
   setHoveredPart: (partId: string | null) => void;
   upsertPartAnnotation: (annotation: PartAnnotation) => void;
@@ -73,6 +157,33 @@ function cloneParts(
   return out;
 }
 
+function syncDraftToStorage(state: {
+  draftScopeKey: string | null;
+  isDirty: boolean;
+  viewingVersionId: string | null;
+  diagramKey: DiagramKey;
+  activeViewId: string | undefined;
+  numberingMode: NumberingMode | undefined;
+  animationsEnabled: boolean;
+  draftParts: Record<string, PartAnnotation>;
+  overallNotes: string;
+  shareWithPatient: boolean;
+}) {
+  if (!state.draftScopeKey || !state.isDirty || state.viewingVersionId) {
+    return;
+  }
+  writeBodyChartDraft(state.draftScopeKey, {
+    diagramKey: state.diagramKey,
+    activeViewId: state.activeViewId,
+    numberingMode: state.numberingMode,
+    animationsEnabled: state.animationsEnabled,
+    draftParts: cloneParts(state.draftParts),
+    overallNotes: state.overallNotes,
+    shareWithPatient: state.shareWithPatient,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 export const useBodyChartStore = create<BodyChartState>((set, get) => ({
   diagramKey: "general_body",
   activeViewId: undefined,
@@ -87,6 +198,7 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
   overallNotes: "",
   shareWithPatient: true,
   viewingVersionId: null,
+  draftScopeKey: null,
   isDirty: false,
   past: [],
   future: [],
@@ -97,6 +209,7 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
     overallNotes,
     shareWithPatient = true,
     viewingVersionId = null,
+    draftScopeKey = null,
     markDirty = false,
   }) => {
     const diagram = getDiagramDefinition(diagramKey);
@@ -105,7 +218,7 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
       .filter((l) => l.defaultVisible)
       .map((l) => l.id);
 
-    set({
+    const nextState = {
       diagramKey,
       activeViewId:
         chartData?.activeViewId ?? diagram.views?.[0]?.id ?? fallback.activeViewId,
@@ -120,6 +233,7 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
       overallNotes: overallNotes ?? "",
       shareWithPatient,
       viewingVersionId,
+      draftScopeKey,
       isDirty: markDirty,
       selectedPartId: null,
       hoveredPartId: null,
@@ -127,8 +241,15 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
       pan: { x: 0, y: 0 },
       past: [],
       future: [],
-    });
+    };
+
+    set(nextState);
+    if (markDirty && draftScopeKey && !viewingVersionId) {
+      syncDraftToStorage(nextState);
+    }
   },
+
+  setDraftScopeKey: (draftScopeKey) => set({ draftScopeKey }),
 
   selectPart: (partId) => set({ selectedPartId: partId }),
   setHoveredPart: (partId) => set({ hoveredPartId: partId }),
@@ -144,10 +265,18 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
         ...annotation,
         surfaces: annotation.surfaces ? [...annotation.surfaces] : undefined,
       };
-      return {
+      const next = {
+        ...state,
         draftParts: nextParts,
         isDirty: true,
         past: [...state.past.slice(-24), prevSnapshot],
+        future: [],
+      };
+      syncDraftToStorage(next);
+      return {
+        draftParts: next.draftParts,
+        isDirty: true,
+        past: next.past,
         future: [],
       };
     }),
@@ -161,15 +290,28 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
       };
       const nextParts = cloneParts(state.draftParts);
       delete nextParts[partId];
-      return {
+      const next = {
+        ...state,
         draftParts: nextParts,
         isDirty: true,
         past: [...state.past.slice(-24), prevSnapshot],
         future: [],
       };
+      syncDraftToStorage(next);
+      return {
+        draftParts: next.draftParts,
+        isDirty: true,
+        past: next.past,
+        future: [],
+      };
     }),
 
-  setActiveView: (viewId) => set({ activeViewId: viewId }),
+  setActiveView: (activeViewId) =>
+    set((state) => {
+      const next = { ...state, activeViewId };
+      syncDraftToStorage(next);
+      return { activeViewId };
+    }),
 
   toggleLayer: (layerId) =>
     set((state) => {
@@ -180,10 +322,19 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
       return { visibleLayerIds: next.length > 0 ? next : [layerId] };
     }),
 
-  setNumberingMode: (mode) => set({ numberingMode: mode }),
+  setNumberingMode: (numberingMode) =>
+    set((state) => {
+      const next = { ...state, numberingMode };
+      syncDraftToStorage(next);
+      return { numberingMode };
+    }),
 
   toggleAnimations: () =>
-    set((state) => ({ animationsEnabled: !state.animationsEnabled })),
+    set((state) => {
+      const animationsEnabled = !state.animationsEnabled;
+      syncDraftToStorage({ ...state, animationsEnabled });
+      return { animationsEnabled };
+    }),
 
   setZoom: (zoom) =>
     set({ zoom: Math.min(2.5, Math.max(0.75, Number(zoom.toFixed(2)))) }),
@@ -193,10 +344,18 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
   resetViewport: () => set({ zoom: 1, pan: { x: 0, y: 0 } }),
 
   setOverallNotes: (overallNotes) =>
-    set({ overallNotes, isDirty: true }),
+    set((state) => {
+      const next = { ...state, overallNotes, isDirty: true };
+      syncDraftToStorage(next);
+      return { overallNotes, isDirty: true };
+    }),
 
   setShareWithPatient: (shareWithPatient) =>
-    set({ shareWithPatient, isDirty: true }),
+    set((state) => {
+      const next = { ...state, shareWithPatient, isDirty: true };
+      syncDraftToStorage(next);
+      return { shareWithPatient, isDirty: true };
+    }),
 
   undo: () =>
     set((state) => {
@@ -206,11 +365,21 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
         parts: cloneParts(state.draftParts),
         overallNotes: state.overallNotes,
       };
-      return {
-        draftParts: cloneParts(previous.parts),
+      const nextParts = cloneParts(previous.parts);
+      const next = {
+        ...state,
+        draftParts: nextParts,
         overallNotes: previous.overallNotes,
         past: state.past.slice(0, -1),
         future: [currentSnapshot, ...state.future.slice(0, 24)],
+        isDirty: true,
+      };
+      syncDraftToStorage(next);
+      return {
+        draftParts: next.draftParts,
+        overallNotes: next.overallNotes,
+        past: next.past,
+        future: next.future,
         isDirty: true,
       };
     }),
@@ -218,21 +387,35 @@ export const useBodyChartStore = create<BodyChartState>((set, get) => ({
   redo: () =>
     set((state) => {
       if (state.future.length === 0) return state;
-      const next = state.future[0];
+      const nextSnap = state.future[0];
       const currentSnapshot: DraftSnapshot = {
         parts: cloneParts(state.draftParts),
         overallNotes: state.overallNotes,
       };
-      return {
-        draftParts: cloneParts(next.parts),
-        overallNotes: next.overallNotes,
+      const nextParts = cloneParts(nextSnap.parts);
+      const next = {
+        ...state,
+        draftParts: nextParts,
+        overallNotes: nextSnap.overallNotes,
         past: [...state.past.slice(-24), currentSnapshot],
         future: state.future.slice(1),
         isDirty: true,
       };
+      syncDraftToStorage(next);
+      return {
+        draftParts: next.draftParts,
+        overallNotes: next.overallNotes,
+        past: next.past,
+        future: next.future,
+        isDirty: true,
+      };
     }),
 
-  clearDirty: () => set({ isDirty: false }),
+  clearDirty: () => {
+    const scopeKey = get().draftScopeKey;
+    clearBodyChartDraft(scopeKey);
+    set({ isDirty: false });
+  },
 
   getSerializedChartData: () => {
     const state = get();

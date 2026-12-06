@@ -5,6 +5,7 @@ import {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -39,7 +40,12 @@ import {
 } from "@/lib/body-chart/registry";
 import { filterAllowedDiagramOptions } from "@/lib/body-chart/tenant-diagram-policy";
 import { renderAnimatedSvg } from "@/lib/body-chart/svg-serializer";
-import { useBodyChartStore } from "@/stores/body-chart-store";
+import {
+  buildBodyChartDraftKey,
+  clearBodyChartDraft,
+  readBodyChartDraft,
+  useBodyChartStore,
+} from "@/stores/body-chart-store";
 import { AnatomicalSvgCanvas } from "./anatomical-svg-canvas";
 import { PartReportPanel } from "./part-report-panel";
 import { ChartReportPrintDialog } from "./chart-report-print-dialog";
@@ -66,6 +72,8 @@ import { cn } from "@/lib/utils";
 
 export interface BodyChartStudioHandle {
   hasUnsavedChanges: () => boolean;
+  getLatestUnattachedAppointmentSnapshotId: () => string | null;
+  clearDraftStorage: () => void;
   saveSnapshot: (options?: {
     encounterId?: string;
     appointmentId?: string;
@@ -155,13 +163,25 @@ export const BodyChartStudio = forwardRef<
         : [context.defaultDiagramKey],
     [context.allowedDiagramKeys, context.defaultDiagramKey],
   );
+  const allowedDiagramKeysSig = allowedDiagramKeys.join("|");
   const allowedDiagramSet = useMemo(
     () => new Set<DiagramKey>(allowedDiagramKeys),
-    [allowedDiagramKeys],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allowedDiagramKeysSig],
   );
 
-  // Initial hydration: load requested version OR latest chart for clinic's primary specialty
+  const lastHydratedScopeRef = useRef<string | null>(null);
+  const hydrationScope = `${context.patientId}|${appointmentId ?? ""}|${context.defaultDiagramKey}|${allowedDiagramKeysSig}|${initialVersionId ?? ""}|${readOnly ? "ro" : "rw"}`;
+
+  // Initial hydration: load requested version OR persisted session draft OR latest DB chart.
+  // Keyed on primitive `hydrationScope` so RSC `router.refresh()` (e.g. adding a medicine,
+  // confirming labs, or creating an invoice) never wipes unsaved body chart edits.
   useEffect(() => {
+    if (lastHydratedScopeRef.current === hydrationScope) {
+      return;
+    }
+    lastHydratedScopeRef.current = hydrationScope;
+
     if (initialVersionId) {
       const target = context.snapshots.find((s) => s.id === initialVersionId);
       if (target) {
@@ -173,9 +193,53 @@ export const BodyChartStudio = forwardRef<
           overallNotes: target.overall_notes,
           shareWithPatient: target.share_with_patient,
           viewingVersionId: forceReadOnly ? target.id : null,
+          draftScopeKey:
+            !forceReadOnly && appointmentId
+              ? buildBodyChartDraftKey(
+                  context.patientId,
+                  appointmentId,
+                  target.diagram_key,
+                )
+              : null,
         });
         return;
       }
+    }
+
+    if (!readOnly && appointmentId) {
+      const scopeKey = buildBodyChartDraftKey(
+        context.patientId,
+        appointmentId,
+        context.defaultDiagramKey,
+      );
+      const savedDraft = readBodyChartDraft(scopeKey);
+      if (savedDraft) {
+        hydrateFromChart({
+          diagramKey: savedDraft.diagramKey,
+          chartData: {
+            schemaVersion: 1,
+            diagramKey: savedDraft.diagramKey,
+            activeViewId: savedDraft.activeViewId,
+            numberingMode: savedDraft.numberingMode,
+            animationsEnabled: savedDraft.animationsEnabled,
+            parts: savedDraft.draftParts,
+          },
+          overallNotes: savedDraft.overallNotes,
+          shareWithPatient: savedDraft.shareWithPatient,
+          viewingVersionId: null,
+          draftScopeKey: scopeKey,
+          markDirty: true,
+        });
+        return;
+      }
+    } else if (readOnly && appointmentId) {
+      clearBodyChartDraft(
+        buildBodyChartDraftKey(
+          context.patientId,
+          appointmentId,
+          context.defaultDiagramKey,
+        ),
+      );
     }
 
     const latestForDefault = readOnly
@@ -192,15 +256,13 @@ export const BodyChartStudio = forwardRef<
       overallNotes: latestForDefault?.overall_notes ?? "",
       shareWithPatient: latestForDefault?.share_with_patient ?? true,
       viewingVersionId: readOnly && latestForDefault ? latestForDefault.id : null,
+      draftScopeKey:
+        !readOnly && appointmentId
+          ? buildBodyChartDraftKey(context.patientId, appointmentId, key)
+          : null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    context.patientId,
-    context.defaultDiagramKey,
-    allowedDiagramSet,
-    initialVersionId,
-    readOnly,
-  ]);
+  }, [hydrationScope]);
 
   const diagram = useMemo(
     () => getDiagramDefinition(diagramKey),
@@ -336,7 +398,21 @@ export const BodyChartStudio = forwardRef<
       if (isViewingLegacyDisallowed || !allowedDiagramSet.has(diagramKey)) {
         return false;
       }
-      return isDirty || Object.keys(draftParts).length > 0;
+      return isDirty;
+    },
+    getLatestUnattachedAppointmentSnapshotId: () => {
+      if (!appointmentId) return null;
+      const match = snapshots.find(
+        (s) => s.appointment_id === appointmentId && !s.encounter_id,
+      );
+      return match?.id ?? null;
+    },
+    clearDraftStorage: () => {
+      if (appointmentId) {
+        clearBodyChartDraft(
+          buildBodyChartDraftKey(context.patientId, appointmentId, diagramKey),
+        );
+      }
     },
     saveSnapshot: performSave,
   }));
@@ -345,6 +421,32 @@ export const BodyChartStudio = forwardRef<
     if (!readOnly && !allowedDiagramSet.has(nextKey)) {
       return;
     }
+    const nextScopeKey =
+      !readOnly && appointmentId
+        ? buildBodyChartDraftKey(context.patientId, appointmentId, nextKey)
+        : null;
+    if (nextScopeKey) {
+      const savedDraft = readBodyChartDraft(nextScopeKey);
+      if (savedDraft) {
+        hydrateFromChart({
+          diagramKey: nextKey,
+          chartData: {
+            schemaVersion: 1,
+            diagramKey: nextKey,
+            activeViewId: savedDraft.activeViewId,
+            numberingMode: savedDraft.numberingMode,
+            animationsEnabled: savedDraft.animationsEnabled,
+            parts: savedDraft.draftParts,
+          },
+          overallNotes: savedDraft.overallNotes,
+          shareWithPatient: savedDraft.shareWithPatient,
+          viewingVersionId: null,
+          draftScopeKey: nextScopeKey,
+          markDirty: true,
+        });
+        return;
+      }
+    }
     const latestForKey = snapshots.find((s) => s.diagram_key === nextKey);
     hydrateFromChart({
       diagramKey: nextKey,
@@ -352,10 +454,41 @@ export const BodyChartStudio = forwardRef<
       overallNotes: latestForKey?.overall_notes ?? "",
       shareWithPatient: latestForKey?.share_with_patient ?? true,
       viewingVersionId: readOnly && latestForKey ? latestForKey.id : null,
+      draftScopeKey: nextScopeKey,
     });
   };
 
   const handleReturnToClinicDraft = () => {
+    const scopeKey =
+      !readOnly && appointmentId
+        ? buildBodyChartDraftKey(
+            context.patientId,
+            appointmentId,
+            context.defaultDiagramKey,
+          )
+        : null;
+    if (scopeKey) {
+      const savedDraft = readBodyChartDraft(scopeKey);
+      if (savedDraft) {
+        hydrateFromChart({
+          diagramKey: context.defaultDiagramKey,
+          chartData: {
+            schemaVersion: 1,
+            diagramKey: context.defaultDiagramKey,
+            activeViewId: savedDraft.activeViewId,
+            numberingMode: savedDraft.numberingMode,
+            animationsEnabled: savedDraft.animationsEnabled,
+            parts: savedDraft.draftParts,
+          },
+          overallNotes: savedDraft.overallNotes,
+          shareWithPatient: savedDraft.shareWithPatient,
+          viewingVersionId: null,
+          draftScopeKey: scopeKey,
+          markDirty: true,
+        });
+        return;
+      }
+    }
     const latestAllowed = snapshots.find(
       (s) => s.diagram_key === context.defaultDiagramKey,
     );
@@ -365,6 +498,7 @@ export const BodyChartStudio = forwardRef<
       overallNotes: latestAllowed?.overall_notes ?? "",
       shareWithPatient: latestAllowed?.share_with_patient ?? true,
       viewingVersionId: null,
+      draftScopeKey: scopeKey,
     });
   };
 
@@ -382,12 +516,21 @@ export const BodyChartStudio = forwardRef<
     if (!viewingSnapshot || !allowedDiagramSet.has(viewingSnapshot.diagram_key)) {
       return;
     }
+    const scopeKey =
+      !readOnly && appointmentId
+        ? buildBodyChartDraftKey(
+            context.patientId,
+            appointmentId,
+            viewingSnapshot.diagram_key,
+          )
+        : null;
     hydrateFromChart({
       diagramKey: viewingSnapshot.diagram_key,
       chartData: viewingSnapshot.chart_data,
       overallNotes: viewingSnapshot.overall_notes,
       shareWithPatient: viewingSnapshot.share_with_patient,
       viewingVersionId: null,
+      draftScopeKey: scopeKey,
       markDirty: true,
     });
     toast.success(t("restoredToDraft"));

@@ -1326,6 +1326,8 @@
         "errDiagnosisRequired": "Diagnosis is required",
         "errNotesRequired": "Visit notes are required",
         "toastSavedAndCompleted": "Encounter saved and appointment completed!",
+        "toastSavedWithInvoice": "Encounter saved, appointment completed, and invoice {number} created.",
+        "toastSavedWithDraftInvoice": "Encounter saved, appointment completed, and draft invoice {number} created.",
         "toastSaved": "Encounter saved successfully!",
         "toastFailed": "Failed to save encounter. Please try again.",
         "lblDiagnosis": "Diagnosis",
@@ -2191,7 +2193,8 @@
         "patientPays": "Patient Pays",
         "status": "Status",
         "paid": "Paid",
-        "date": "Date"
+        "date": "Date",
+        "appointment": "Appointment"
       },
       "tabs": {
         "invoices": "Invoices",
@@ -2263,7 +2266,13 @@
         "paidEditWarning": "This invoice is already paid. Existing payment records will remain unchanged, and this edit will be permanently logged in the invoice history.",
         "editReasonLabel": "Reason for Editing Paid Invoice",
         "editReasonPlaceholder": "Explain why this paid invoice is being adjusted (min. 3 characters)...",
-        "editReasonRequired": "Please enter an edit reason (at least 3 characters)."
+        "editReasonRequired": "Please enter an edit reason (at least 3 characters).",
+        "appointmentLabel": "Appointment",
+        "selectAppointmentPlaceholder": "Select appointment...",
+        "noUninvoicedAppointments": "No active appointments found for this patient. Book an appointment first before creating a visit invoice.",
+        "appointmentRequired": "Select an appointment for this visit invoice.",
+        "alreadyInvoicedTag": "Has invoice {number}",
+        "paidInvoiceTag": "Paid"
       },
       "actions": {
         "editItems": "Edit invoice items",

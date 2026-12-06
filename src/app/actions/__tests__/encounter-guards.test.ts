@@ -1,5 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const txMock = vi.hoisted(() => ({
+  encounters: {
+    create: vi.fn(),
+  },
+  appointments: {
+    update: vi.fn(),
+  },
+  invoices: {
+    findFirst: vi.fn(),
+    create: vi.fn(),
+  },
+  invoice_items: {
+    createMany: vi.fn(),
+  },
+  billing_catalog_items: {
+    findFirst: vi.fn(),
+  },
+  patient_insurances: {
+    findMany: vi.fn(),
+    update: vi.fn(),
+  },
+  insurance_claims: {
+    create: vi.fn(),
+  },
+  invoice_history: {
+    create: vi.fn(),
+  },
+}));
+
 const prismaMock = vi.hoisted(() => ({
   patients: {
     findUnique: vi.fn(),
@@ -22,11 +51,21 @@ const prismaMock = vi.hoisted(() => ({
   invoices: {
     findFirst: vi.fn(),
   },
+  $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) =>
+    cb(txMock),
+  ),
+}));
+
+const auditMock = vi.hoisted(() => ({
+  logChange: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/auth", () => ({
   requireTenantInfo: vi.fn(),
+}));
+vi.mock("@/features/rbac/services/audit.service", () => ({
+  auditService: auditMock,
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -90,6 +129,9 @@ beforeEach(() => {
   prismaMock.prescriptions.findMany.mockResolvedValue([]);
   prismaMock.lab_orders.findMany.mockResolvedValue([]);
   prismaMock.invoices.findFirst.mockResolvedValue(null);
+  txMock.invoices.findFirst.mockResolvedValue(null);
+  txMock.billing_catalog_items.findFirst.mockResolvedValue(null);
+  txMock.patient_insurances.findMany.mockResolvedValue([]);
 });
 
 describe("getPatientDetails read-only mode", () => {
@@ -233,18 +275,20 @@ describe("createEncounter active-appointment guard", () => {
     expect(prismaMock.encounters.create).not.toHaveBeenCalled();
   });
 
-  it("creates the encounter, marks the appointment completed, and revalidates paths for a checked_in appointment", async () => {
+  it("creates the encounter, marks the appointment completed, auto-creates a draft invoice when no priced service exists, and revalidates paths", async () => {
     prismaMock.appointments.findFirst.mockResolvedValue({
       id: APPT_ID,
       status: "checked_in",
       branch_id: BRANCH_ID,
+      billing_catalog_items: null,
+      patients: { id: PATIENT_ID, status: "active", deleted_at: null },
     });
-    prismaMock.encounters.create.mockResolvedValue({
+    txMock.encounters.create.mockResolvedValue({
       id: ENCOUNTER_ID,
       patient_id: PATIENT_ID,
       appointment_id: APPT_ID,
     });
-    prismaMock.appointments.update.mockResolvedValue({
+    txMock.appointments.update.mockResolvedValue({
       id: APPT_ID,
       status: "completed",
     });
@@ -255,8 +299,14 @@ describe("createEncounter active-appointment guard", () => {
       notes: "Sore throat and fever for 2 days.",
     });
 
-    expect(encounter).toMatchObject({ id: ENCOUNTER_ID });
-    expect(prismaMock.encounters.create).toHaveBeenCalledWith({
+    expect(encounter).toMatchObject({
+      id: ENCOUNTER_ID,
+      autoInvoice: {
+        status: "created",
+        invoiceStatus: "draft",
+      },
+    });
+    expect(txMock.encounters.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         clinic_id: CLINIC_ID,
         branch_id: BRANCH_ID,
@@ -267,15 +317,236 @@ describe("createEncounter active-appointment guard", () => {
         notes: "Sore throat and fever for 2 days.",
       }),
     });
-    expect(prismaMock.appointments.update).toHaveBeenCalledWith({
+    expect(txMock.appointments.update).toHaveBeenCalledWith({
       where: { id: APPT_ID },
       data: { status: "completed" },
+    });
+    expect(txMock.invoices.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clinic_id: CLINIC_ID,
+        patient_id: PATIENT_ID,
+        appointment_id: APPT_ID,
+        invoice_type: "visit",
+        status: "draft",
+        total_amount: 0,
+      }),
     });
     expect(mockRevalidatePath).toHaveBeenCalledWith(
       `/doctor/patients/${PATIENT_ID}`,
     );
     expect(mockRevalidatePath).toHaveBeenCalledWith("/doctor/appointments");
     expect(mockRevalidatePath).toHaveBeenCalledWith("/doctor");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/billing");
+  });
+
+  it("auto-creates an issued visit invoice from the appointment's booked catalog item and applies eligible insurance", async () => {
+    const CAT_ID = "99999999-9999-4999-8999-999999999999";
+    const POLICY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
+      branch_id: BRANCH_ID,
+      billing_catalog_items: {
+        id: CAT_ID,
+        name_en: "Specialist Consultation",
+        name_ar: "استشارة متخصصة",
+        category: "consultation",
+        price: 200,
+        description: null,
+        is_active: true,
+      },
+      patients: { id: PATIENT_ID, status: "active", deleted_at: null },
+    });
+    txMock.encounters.create.mockResolvedValue({
+      id: ENCOUNTER_ID,
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+    });
+    txMock.appointments.update.mockResolvedValue({
+      id: APPT_ID,
+      status: "completed",
+    });
+    txMock.patient_insurances.findMany.mockResolvedValue([
+      {
+        id: POLICY_ID,
+        policy_number: "POL-1",
+        is_active: true,
+        valid_from: null,
+        valid_to: null,
+        visits_used: 0,
+        insurance_providers: {
+          name: "CareShield",
+          deduction_type: "percentage",
+          deduction_value: 25,
+          consultation_deduction_type: null,
+          consultation_deduction_value: null,
+          lab_deduction_type: null,
+          lab_deduction_value: null,
+          pharmacy_deduction_type: null,
+          pharmacy_deduction_value: null,
+          covered_visits: 5,
+          is_active: true,
+          deleted_at: null,
+        },
+      },
+    ]);
+
+    const encounter = await createEncounter(PATIENT_ID, {
+      appointment_id: APPT_ID,
+      diagnosis: "Hypertension",
+      notes: "Blood pressure check and adjustment.",
+      locale: "en",
+    });
+
+    expect(encounter.autoInvoice).toMatchObject({
+      status: "created",
+      invoiceStatus: "issued",
+    });
+    expect(txMock.invoices.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        appointment_id: APPT_ID,
+        status: "issued",
+        total_amount: 200,
+      }),
+    });
+    expect(txMock.invoice_items.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          catalog_item_id: CAT_ID,
+          category: "consultation",
+          description: "Specialist Consultation",
+          quantity: 1,
+          unit_price: 200,
+          total_price: 200,
+        }),
+      ],
+    });
+    expect(txMock.insurance_claims.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        insurance_id: POLICY_ID,
+        claim_amount: 50,
+        status: "submitted",
+      }),
+    });
+    expect(txMock.patient_insurances.update).toHaveBeenCalledWith({
+      where: { id: POLICY_ID },
+      data: { visits_used: { increment: 1 } },
+    });
+  });
+
+  it("falls back to clinic's default active consultation catalog item when appointment has no catalog item", async () => {
+    const DEFAULT_CAT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
+      branch_id: BRANCH_ID,
+      billing_catalog_items: null,
+      patients: { id: PATIENT_ID, status: "active", deleted_at: null },
+    });
+    txMock.encounters.create.mockResolvedValue({
+      id: ENCOUNTER_ID,
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+    });
+    txMock.appointments.update.mockResolvedValue({
+      id: APPT_ID,
+      status: "completed",
+    });
+    txMock.billing_catalog_items.findFirst.mockResolvedValue({
+      id: DEFAULT_CAT_ID,
+      name_en: "General Consultation",
+      name_ar: "استشارة عامة",
+      category: "consultation",
+      price: 120,
+    });
+
+    const encounter = await createEncounter(PATIENT_ID, {
+      appointment_id: APPT_ID,
+      diagnosis: "Flu",
+      notes: "Rest and fluids recommended.",
+      locale: "ar",
+    });
+
+    expect(encounter.autoInvoice).toMatchObject({
+      status: "created",
+      invoiceStatus: "issued",
+    });
+    expect(txMock.invoice_items.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          catalog_item_id: DEFAULT_CAT_ID,
+          description: "استشارة عامة",
+          unit_price: 120,
+        }),
+      ],
+    });
+  });
+
+  it("does not create a duplicate invoice when an active invoice already exists for the appointment", async () => {
+    const EXISTING_INV_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
+      branch_id: BRANCH_ID,
+      billing_catalog_items: null,
+      patients: { id: PATIENT_ID, status: "active", deleted_at: null },
+    });
+    txMock.encounters.create.mockResolvedValue({
+      id: ENCOUNTER_ID,
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+    });
+    txMock.appointments.update.mockResolvedValue({
+      id: APPT_ID,
+      status: "completed",
+    });
+    txMock.invoices.findFirst.mockResolvedValue({
+      id: EXISTING_INV_ID,
+      invoice_number: "INV-EXISTING",
+      status: "issued",
+    });
+
+    const encounter = await createEncounter(PATIENT_ID, {
+      appointment_id: APPT_ID,
+      diagnosis: "Follow-up",
+      notes: "Patient recovering well.",
+    });
+
+    expect(encounter.autoInvoice).toEqual({
+      status: "existing",
+      invoiceId: EXISTING_INV_ID,
+      invoiceNumber: "INV-EXISTING",
+      invoiceStatus: "issued",
+    });
+    expect(txMock.invoices.create).not.toHaveBeenCalled();
+  });
+
+  it("skips auto-invoice creation when the patient is archived", async () => {
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "checked_in",
+      branch_id: BRANCH_ID,
+      billing_catalog_items: null,
+      patients: { id: PATIENT_ID, status: "archived", deleted_at: null },
+    });
+    txMock.encounters.create.mockResolvedValue({
+      id: ENCOUNTER_ID,
+      patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
+    });
+    txMock.appointments.update.mockResolvedValue({
+      id: APPT_ID,
+      status: "completed",
+    });
+
+    const encounter = await createEncounter(PATIENT_ID, {
+      appointment_id: APPT_ID,
+      diagnosis: "Checkup",
+      notes: "Archived patient final notes.",
+    });
+
+    expect(encounter.autoInvoice).toEqual({ status: "skipped" });
+    expect(txMock.invoices.create).not.toHaveBeenCalled();
   });
 });
 

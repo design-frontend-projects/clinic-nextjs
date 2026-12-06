@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { format } from "date-fns";
+import { Calendar, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -11,6 +12,7 @@ import {
   createInvoice,
   getBillingCatalogItems,
   getInsuranceDeductionPreview,
+  getPatientAppointmentsForInvoicing,
 } from "@/app/actions/billing";
 import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
@@ -108,6 +110,10 @@ export function CreateInvoiceDialog({
   const [patient, setPatient] = useState<PatientOption | null>(
     () => prefill?.patient ?? null,
   );
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState<
+    string | null
+  >(() => prefill?.appointmentId ?? null);
+  const [itemsTouched, setItemsTouched] = useState(false);
   const [items, setItems] = useState<EditableLineItem[]>(() =>
     prefill?.catalogItem
       ? [
@@ -141,6 +147,8 @@ export function CreateInvoiceDialog({
         setPatient(prefill.patient);
         setPatientQuery("");
       }
+      setSelectedAppointmentId(prefill.appointmentId ?? null);
+      setItemsTouched(false);
       if (prefill.catalogItem) {
         setItems([
           {
@@ -161,12 +169,24 @@ export function CreateInvoiceDialog({
     }
   }
 
+  const effectiveAppointmentId =
+    prefill?.appointmentId ?? selectedAppointmentId ?? null;
+
   const debouncedQuery = useDebounced(patientQuery, 300);
 
   const { data: matches = [] } = useQuery({
     queryKey: ["patient-search", debouncedQuery],
     queryFn: () => searchPatients(debouncedQuery),
     enabled: open && !patient && debouncedQuery.length >= 2,
+  });
+
+  const {
+    data: patientAppointments = [],
+    isLoading: appointmentsLoading,
+  } = useQuery({
+    queryKey: ["patient-invoicing-appointments", patient?.id],
+    queryFn: () => getPatientAppointmentsForInvoicing(patient!.id),
+    enabled: open && !!patient && !prefill?.appointmentId,
   });
 
   const { data: catalogItems = [] } = useQuery({
@@ -209,14 +229,36 @@ export function CreateInvoiceDialog({
   const reset = () => {
     setPatientQuery("");
     setPatient(null);
+    setSelectedAppointmentId(null);
+    setItemsTouched(false);
     setItems([emptyLineItem]);
     setApplyInsurance(true);
   };
 
   const updateItem = (index: number, patch: Partial<EditableLineItem>) => {
+    setItemsTouched(true);
     setItems((prev) =>
       prev.map((item, i) => (i === index ? { ...item, ...patch } : item)),
     );
+  };
+
+  const handleSelectAppointment = (apptId: string) => {
+    setSelectedAppointmentId(apptId);
+    const appt = patientAppointments.find((a) => a.id === apptId);
+    if (appt?.catalog_item && !itemsTouched) {
+      setItems([
+        {
+          catalog_item_id: appt.catalog_item.id,
+          category: appt.catalog_item.category,
+          description:
+            locale === "ar"
+              ? appt.catalog_item.name_ar
+              : appt.catalog_item.name_en,
+          quantity: "1",
+          unit_price: String(appt.catalog_item.price),
+        },
+      ]);
+    }
   };
 
   const handleSelectCatalogItem = (
@@ -244,10 +286,14 @@ export function CreateInvoiceDialog({
       toast.error(t("dialog.selectPatientFirst"));
       return;
     }
+    if (!effectiveAppointmentId) {
+      toast.error(t("dialog.appointmentRequired"));
+      return;
+    }
     startTransition(async () => {
       const result = await createInvoice({
         patient_id: patient.id,
-        appointment_id: prefill?.appointmentId ?? undefined,
+        appointment_id: effectiveAppointmentId,
         apply_insurance: applyInsurance,
         items: items.map((item) => ({
           catalog_item_id: item.catalog_item_id,
@@ -308,7 +354,11 @@ export function CreateInvoiceDialog({
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setPatient(null)}
+                    onClick={() => {
+                      setPatient(null);
+                      setSelectedAppointmentId(null);
+                      setItemsTouched(false);
+                    }}
                   >
                     {t("dialog.changePatient")}
                   </Button>
@@ -332,7 +382,11 @@ export function CreateInvoiceDialog({
                         key={match.id}
                         type="button"
                         className="flex w-full items-center justify-between p-2.5 text-left text-sm hover:bg-muted/60"
-                        onClick={() => setPatient(match)}
+                        onClick={() => {
+                          setPatient(match);
+                          setSelectedAppointmentId(null);
+                          setItemsTouched(false);
+                        }}
                       >
                         <span className="font-medium">
                           {match.first_name} {match.last_name}
@@ -347,6 +401,67 @@ export function CreateInvoiceDialog({
               </div>
             )}
           </div>
+
+          {/* Appointment picker (required for visit invoices when not prefilled) */}
+          {patient && !prefill?.appointmentId && (
+            <div className="space-y-2">
+              <Label className="flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                {t("dialog.appointmentLabel")} *
+              </Label>
+              {appointmentsLoading ? (
+                <p className="text-xs text-muted-foreground">...</p>
+              ) : patientAppointments.length === 0 ? (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                  {t("dialog.noUninvoicedAppointments")}
+                </p>
+              ) : (
+                <Select
+                  value={selectedAppointmentId ?? ""}
+                  onValueChange={handleSelectAppointment}
+                >
+                  <SelectTrigger>
+                    <SelectValue
+                      placeholder={t("dialog.selectAppointmentPlaceholder")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {patientAppointments.map((appt) => {
+                      const isPaid = appt.active_invoice_status === "paid";
+                      const dateLabel = format(
+                        new Date(appt.appointment_date),
+                        "MMM d, yyyy · h:mm a",
+                      );
+                      const serviceLabel = appt.catalog_item
+                        ? locale === "ar"
+                          ? appt.catalog_item.name_ar
+                          : appt.catalog_item.name_en
+                        : null;
+                      const statusTag = isPaid
+                        ? ` (${t("dialog.paidInvoiceTag")})`
+                        : appt.has_active_invoice
+                          ? ` (${t("dialog.alreadyInvoicedTag", {
+                              number: appt.active_invoice_number ?? "",
+                            })})`
+                          : "";
+                      return (
+                        <SelectItem
+                          key={appt.id}
+                          value={appt.id}
+                          disabled={isPaid}
+                        >
+                          {dateLabel}
+                          {appt.doctor_name ? ` — ${appt.doctor_name}` : ""}
+                          {serviceLabel ? ` · ${serviceLabel}` : ""}
+                          {statusTag}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          )}
 
           {/* Line items with Catalog Dropdown */}
           <div className="space-y-3">
@@ -571,6 +686,7 @@ export function CreateInvoiceDialog({
             disabled={
               isPending ||
               !patient ||
+              !effectiveAppointmentId ||
               gross <= 0 ||
               items.some((item) => !item.description.trim())
             }

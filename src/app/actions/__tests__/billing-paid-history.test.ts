@@ -170,9 +170,16 @@ describe("billing invoice lifecycle & history", () => {
       status: "active",
       deleted_at: null,
     });
+    prismaMock.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      doctor_id: DOCTOR_CREATOR,
+      branch_id: BRANCH_ID,
+    });
+    prismaMock.invoices.findFirst.mockResolvedValue(null);
 
     const res = await createInvoice({
       patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
       apply_insurance: false,
       items: [
         {
@@ -646,12 +653,13 @@ describe("appointment invoice deduplication", () => {
 
     const standaloneArchived = await createInvoice({
       patient_id: PATIENT_ID,
+      invoice_type: "pharmacy",
       apply_insurance: false,
       items: [
         {
           catalog_item_id: null,
-          category: "consultation",
-          description: "Visit",
+          category: "pharmacy",
+          description: "Pharmacy",
           quantity: 1,
           unit_price: 100,
         },
@@ -691,6 +699,7 @@ describe("appointment invoice deduplication", () => {
     });
     const softDeleted = await createInvoice({
       patient_id: PATIENT_ID,
+      appointment_id: APPT_ID,
       apply_insurance: false,
       items: [
         {
@@ -707,6 +716,55 @@ describe("appointment invoice deduplication", () => {
     expect(txMock.invoices.create).not.toHaveBeenCalled();
   });
 
+  it("rejects visit invoices without an appointment_id and promotes draft invoices to issued when updated", async () => {
+    const missingApptRes = await createInvoice({
+      patient_id: PATIENT_ID,
+      apply_insurance: false,
+      items: [
+        {
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Visit",
+          quantity: 1,
+          unit_price: 100,
+        },
+      ],
+    });
+    expect(missingApptRes).toEqual({
+      error: "An appointment is required for visit invoices",
+    });
+
+    prismaMock.invoices.findFirst.mockResolvedValueOnce({
+      id: INVOICE_ID,
+      clinic_id: CLINIC_ID,
+      patient_id: PATIENT_ID,
+      status: "draft",
+      created_by: DOCTOR_CREATOR,
+      total_amount: 0,
+      invoice_items: [],
+      payments: [],
+      insurance_claims: [],
+    });
+    const promoted = await updateInvoiceItems({
+      invoice_id: INVOICE_ID,
+      apply_insurance: false,
+      items: [
+        {
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Consultation",
+          quantity: 1,
+          unit_price: 175,
+        },
+      ],
+    });
+    expect(promoted).toMatchObject({ success: true, gross: 175 });
+    expect(txMock.invoices.update).toHaveBeenCalledWith({
+      where: { id: INVOICE_ID },
+      data: expect.objectContaining({ status: "issued", total_amount: 175 }),
+    });
+  });
+
   it("allows createInvoice for inactive and deceased patients", async () => {
     for (const status of ["inactive", "deceased"] as const) {
       prismaMock.patients.findFirst.mockResolvedValueOnce({
@@ -714,9 +772,16 @@ describe("appointment invoice deduplication", () => {
         status,
         deleted_at: null,
       });
+      prismaMock.appointments.findFirst.mockResolvedValueOnce({
+        id: APPT_ID,
+        doctor_id: DOCTOR_CREATOR,
+        branch_id: BRANCH_ID,
+      });
+      prismaMock.invoices.findFirst.mockResolvedValueOnce(null);
 
       const res = await createInvoice({
         patient_id: PATIENT_ID,
+        appointment_id: APPT_ID,
         apply_insurance: false,
         items: [
           {

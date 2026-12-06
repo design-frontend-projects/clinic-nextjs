@@ -435,6 +435,13 @@ export async function getInvoices(): Promise<InvoiceListRow[]> {
           email: true,
         },
       },
+      appointments: {
+        select: {
+          id: true,
+          appointment_date: true,
+          status: true,
+        },
+      },
       invoice_items: {
         where: { deleted_at: null },
         select: {
@@ -482,6 +489,7 @@ export async function getInvoices(): Promise<InvoiceListRow[]> {
     clinic_id: inv.clinic_id,
     branch_id: inv.branch_id,
     patient_id: inv.patient_id,
+    appointment_id: inv.appointment_id ?? null,
     created_by: inv.created_by,
     invoice_number: inv.invoice_number,
     invoice_type: inv.invoice_type,
@@ -489,6 +497,13 @@ export async function getInvoices(): Promise<InvoiceListRow[]> {
     status: inv.status,
     created_at: inv.created_at.toISOString(),
     updated_at: inv.updated_at.toISOString(),
+    appointments: inv.appointments
+      ? {
+          id: inv.appointments.id,
+          appointment_date: inv.appointments.appointment_date.toISOString(),
+          status: inv.appointments.status,
+        }
+      : null,
     creator: inv.creator
       ? {
           id: inv.creator.id,

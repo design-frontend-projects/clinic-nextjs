@@ -185,12 +185,31 @@ export type InvoiceDeliveryResult =
     }
   | { error: string };
 
+/** Serializable appointment option shown when creating an invoice for a patient. */
+export type PatientAppointmentInvoiceOption = {
+  id: string;
+  appointment_date: string;
+  status: string;
+  doctor_name: string | null;
+  has_active_invoice: boolean;
+  active_invoice_status: string | null;
+  active_invoice_number: string | null;
+  catalog_item: {
+    id: string;
+    name_en: string;
+    name_ar: string;
+    category: BillingItemCategory;
+    price: number;
+  } | null;
+};
+
 /** Serializable invoice list row returned to billing client components (no Prisma Decimal/Date). */
 export type InvoiceListRow = {
   id: string;
   clinic_id: string;
   branch_id: string | null;
   patient_id: string | null;
+  appointment_id: string | null;
   created_by: string | null;
   invoice_number: string | null;
   invoice_type: string | null;
@@ -198,6 +217,11 @@ export type InvoiceListRow = {
   status: string;
   created_at: string;
   updated_at: string;
+  appointments: {
+    id: string;
+    appointment_date: string;
+    status: string;
+  } | null;
   creator: {
     id: string;
     full_name: string | null;

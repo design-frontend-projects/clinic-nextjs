@@ -63,6 +63,7 @@ vi.mock("@/lib/clinical-audit", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: mockRevalidatePath }));
 
 import {
+  attachAppointmentBodyChartToEncounter,
   deletePatientBodyChart,
   getMyBodyCharts,
   getPatientBodyCharts,
@@ -577,5 +578,46 @@ describe("body-chart server actions", () => {
       chartData: createEmptyBodyChartData("general_body"),
     });
     expect("success" in allowedRes && allowedRes.success).toBe(true);
+  });
+
+  it("attachAppointmentBodyChartToEncounter links an already-saved appointment snapshot without creating duplicates", async () => {
+    const EXISTING_CHART_ID = "88888888-8888-4888-8888-888888888888";
+    mockPrisma.encounters.findFirst.mockResolvedValue({
+      id: ENCOUNTER_ID,
+      patient_id: PATIENT_ID,
+    });
+    mockPrisma.patient_body_charts.findFirst
+      .mockResolvedValueOnce(null) // not yet attached to encounter
+      .mockResolvedValueOnce({ id: EXISTING_CHART_ID }); // unattached appointment snapshot
+    mockPrisma.patient_body_charts.update.mockResolvedValue({
+      id: EXISTING_CHART_ID,
+    });
+
+    const res = await attachAppointmentBodyChartToEncounter({
+      appointmentId: APPT_ID,
+      encounterId: ENCOUNTER_ID,
+    });
+
+    expect(res).toEqual({ success: true, chartId: EXISTING_CHART_ID });
+    expect(mockPrisma.patient_body_charts.update).toHaveBeenCalledWith({
+      where: { id: EXISTING_CHART_ID },
+      data: { encounter_id: ENCOUNTER_ID },
+      select: { id: true },
+    });
+    expect(mockTx.patient_body_charts.create).not.toHaveBeenCalled();
+
+    // Idempotent when already attached
+    mockPrisma.patient_body_charts.findFirst.mockResolvedValueOnce({
+      id: EXISTING_CHART_ID,
+    });
+    const resAgain = await attachAppointmentBodyChartToEncounter({
+      appointmentId: APPT_ID,
+      encounterId: ENCOUNTER_ID,
+    });
+    expect(resAgain).toEqual({
+      success: true,
+      chartId: EXISTING_CHART_ID,
+      alreadyAttached: true,
+    });
   });
 });

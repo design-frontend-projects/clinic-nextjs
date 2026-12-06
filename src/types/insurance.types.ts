@@ -117,22 +117,32 @@ export type AssignPatientInsuranceData = z.infer<
 >;
 
 /** Invoice creation with optional automatic insurance deduction. */
-export const createInvoiceSchema = z.object({
-  patient_id: z.string().uuid("Select a patient"),
-  appointment_id: z.string().uuid().optional().nullable(),
-  invoice_type: z.string().trim().max(50).optional(),
-  /** Apply the patient's eligible insurance policy, if any. */
-  apply_insurance: z.boolean().default(true),
-  /** Explicit policy to use; defaults to the first eligible one. */
-  patient_insurance_id: z.string().uuid().optional(),
-  items: z
-    .array(
-      invoiceLineItemInputSchema.extend({
-        category: billingItemCategoryEnum.default("other").optional(),
-      }),
-    )
-    .min(1, "Add at least one item"),
-});
+export const createInvoiceSchema = z
+  .object({
+    patient_id: z.string().uuid("Select a patient"),
+    appointment_id: z.string().uuid().optional().nullable(),
+    invoice_type: z.string().trim().max(50).optional(),
+    /** Apply the patient's eligible insurance policy, if any. */
+    apply_insurance: z.boolean().default(true),
+    /** Explicit policy to use; defaults to the first eligible one. */
+    patient_insurance_id: z.string().uuid().optional(),
+    items: z
+      .array(
+        invoiceLineItemInputSchema.extend({
+          category: billingItemCategoryEnum.default("other").optional(),
+        }),
+      )
+      .min(1, "Add at least one item"),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.invoice_type ?? "visit") === "visit" && !data.appointment_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["appointment_id"],
+        message: "An appointment is required for visit invoices",
+      });
+    }
+  });
 
 export type CreateInvoiceData = z.infer<typeof createInvoiceSchema>;
 

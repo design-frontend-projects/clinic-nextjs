@@ -303,7 +303,7 @@ model invoices {
   insurance_claims insurance_claims[]
   invoice_history  invoice_history[]
   invoice_items    invoice_items[]
-  appointments     appointments?      @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  appointments     appointments?      @relation(fields: [appointment_id], references: [id], onDelete: Restrict)
   branches         branches?          @relation(fields: [branch_id], references: [id])
   clinics          clinics            @relation(fields: [clinic_id], references: [id])
   creator          profiles?          @relation("invoice_creator", fields: [created_by], references: [id], onDelete: SetNull)

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { prismaCore } from "@/lib/db/core-prisma";
 import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
@@ -516,6 +517,95 @@ export async function savePatientBodyChart(
   } catch (error) {
     console.error("[body-chart] savePatientBodyChart failed:", error);
     return { error: "Failed to save body chart snapshot" };
+  }
+}
+
+const attachAppointmentChartSchema = z.object({
+  appointmentId: z.string().uuid(),
+  encounterId: z.string().uuid(),
+});
+
+/**
+ * Link the latest body chart snapshot already saved during an appointment
+ * (`encounter_id IS NULL`) to the newly recorded encounter without creating
+ * a duplicate snapshot row.
+ */
+export async function attachAppointmentBodyChartToEncounter(input: {
+  appointmentId: string;
+  encounterId: string;
+}): Promise<
+  | { success: true; chartId: string | null; alreadyAttached?: boolean }
+  | { error: string }
+> {
+  try {
+    const tenant = await requireTenantInfo();
+    const db = getTenantDb(tenant.schemaName);
+    if (!isPractitioner(tenant.role)) {
+      return { error: "Unauthorized" };
+    }
+
+    const parsed = attachAppointmentChartSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
+    }
+    const { appointmentId, encounterId } = parsed.data;
+
+    const encounter = await db.encounters.findFirst({
+      where: {
+        id: encounterId,
+        clinic_id: tenant.clinicId,
+        doctor_id: tenant.profileId,
+        appointment_id: appointmentId,
+      },
+      select: { id: true, patient_id: true },
+    });
+    if (!encounter) {
+      return { error: "Encounter not found for this appointment" };
+    }
+
+    const alreadyAttached = await db.patient_body_charts.findFirst({
+      where: {
+        clinic_id: tenant.clinicId,
+        encounter_id: encounter.id,
+      },
+      select: { id: true },
+    });
+    if (alreadyAttached) {
+      return {
+        success: true,
+        chartId: alreadyAttached.id,
+        alreadyAttached: true,
+      };
+    }
+
+    const unattached = await db.patient_body_charts.findFirst({
+      where: {
+        clinic_id: tenant.clinicId,
+        appointment_id: appointmentId,
+        encounter_id: null,
+      },
+      orderBy: [{ created_at: "desc" }, { version: "desc" }],
+      select: { id: true },
+    });
+
+    if (!unattached) {
+      return { success: true, chartId: null };
+    }
+
+    const updated = await db.patient_body_charts.update({
+      where: { id: unattached.id },
+      data: { encounter_id: encounter.id },
+      select: { id: true },
+    });
+
+    revalidatePath(`/doctor/patients/${encounter.patient_id}`);
+    return { success: true, chartId: updated.id };
+  } catch (error) {
+    console.error(
+      "[body-chart] attachAppointmentBodyChartToEncounter failed:",
+      error,
+    );
+    return { error: "Failed to attach body chart to encounter" };
   }
 }
 
