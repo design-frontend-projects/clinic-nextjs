@@ -372,7 +372,7 @@ export async function invitePatientToPortal(patientId: string) {
       }
     } catch (dbError) {
       console.error("Portal invite failed, rolling back auth user:", dbError);
-      await rollbackAuthUser(account.user.id);
+      await rollbackAuthUser(account.user.id, tenant.schemaName);
       return { error: "Failed to link portal account. Rolled back." };
     }
 

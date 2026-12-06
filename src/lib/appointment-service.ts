@@ -23,6 +23,7 @@ export interface AppointmentScope {
   clinicId: string;
   branchId: string | null;
   coreTenantId?: string | null;
+  schemaName?: string | null;
 }
 
 export interface CreateAppointmentInput {
@@ -192,25 +193,23 @@ export async function registerPatientWithAppointmentForScope(
         },
       });
     });
+
+    if (scope.coreTenantId) {
+      await syncCoreTenantMembership({
+        authUserId: account.user.id,
+        email: patientData.email,
+        fullName: `${patientData.first_name} ${patientData.last_name}`.trim(),
+        phone: patientData.phone ?? null,
+        coreTenantId: scope.coreTenantId,
+        tenantProfileId: createdProfileId,
+        role: "patient",
+        status: "active",
+      });
+    }
   } catch {
     // Rollback the auth user if any DB operation fails.
-    await rollbackAuthUser(account.user.id);
+    await rollbackAuthUser(account.user.id, scope.schemaName);
     return { error: "Failed to save patient records. Process rolled back." };
-  }
-
-  if (scope.coreTenantId) {
-    await syncCoreTenantMembership({
-      authUserId: account.user.id,
-      email: patientData.email,
-      fullName: `${patientData.first_name} ${patientData.last_name}`.trim(),
-      phone: patientData.phone ?? null,
-      coreTenantId: scope.coreTenantId,
-      tenantProfileId: createdProfileId,
-      role: "patient",
-      status: "active",
-    }).catch((err) => {
-      console.error("[appointment-service] syncCoreTenantMembership failed:", err);
-    });
   }
 
   return { success: true, tempPassword: account.tempPassword };

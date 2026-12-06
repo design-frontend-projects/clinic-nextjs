@@ -49,6 +49,14 @@ vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/db/core-prisma", () => ({
   prismaCore: { specialties: prismaMock.specialties },
 }));
+vi.mock("@/lib/db/tenant-context", () => ({
+  getTenantDb: vi.fn(() => prismaMock),
+  runWithTenantSchema: vi.fn(
+    async (_schema: string | null | undefined, fn: () => Promise<unknown>) =>
+      fn(),
+  ),
+  syncCoreTenantMembership: vi.fn(async () => {}),
+}));
 vi.mock("@/lib/auth", () => ({ requireTenantInfo: vi.fn() }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/invitations", () => ({
@@ -65,7 +73,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { requireTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
-import { createUserAccount } from "@/lib/invitations";
+import { createUserAccount, rollbackAuthUser } from "@/lib/invitations";
+import { syncCoreTenantMembership } from "@/lib/db/tenant-context";
+import { rbacService } from "@/features/rbac/services/rbac.service";
 import {
   getPersonnelPageData,
   upsertPersonnel,
@@ -75,6 +85,8 @@ import {
 const mockTenant = vi.mocked(requireTenantInfo);
 const mockPerm = vi.mocked(requirePermission);
 const mockCreateUser = vi.mocked(createUserAccount);
+const mockRollbackAuthUser = vi.mocked(rollbackAuthUser);
+const mockSyncCoreMembership = vi.mocked(syncCoreTenantMembership);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -222,6 +234,150 @@ describe("upsertPersonnel", () => {
 
     expect(res).toEqual({
       error: expect.stringContaining("SUPABASE_SERVICE_ROLE_KEY"),
+    });
+  });
+
+  it("registers a doctor in an isolated tenant schema and syncs core membership", async () => {
+    mockTenant.mockResolvedValueOnce({
+      userId: OWNER_ID,
+      orgId: null,
+      profileId: OWNER_PROFILE_ID,
+      role: "owner",
+      fullName: "Owner",
+      email: "owner@test.io",
+      is_profile_completed: true,
+      is_owner: true,
+      clinicId: CLINIC_1,
+      clinicName: "Fezo",
+      subscriptionPlan: "pro",
+      branchId: BRANCH_1,
+      branchName: "Main Branch",
+      branchLocked: false,
+      profileStatus: "active",
+      clinicStatus: "active",
+      access: { allowed: true, warning: null },
+      auth_user_id: OWNER_ID,
+      schemaName: "fezo_600c3c01_clinic_schema",
+      coreTenantId: CLINIC_1,
+    });
+    prismaMock.clinics.findMany.mockResolvedValueOnce([{ id: CLINIC_1 }]);
+    prismaMock.clinic_branches.findMany.mockResolvedValueOnce([
+      { clinic_id: CLINIC_1, branch_id: BRANCH_1 },
+    ]);
+    mockCreateUser.mockResolvedValueOnce({
+      user: { id: "auth-doc-1" } as never,
+      tempPassword: "TempPass!123",
+    });
+    prismaMock.profiles.upsert.mockResolvedValueOnce({
+      id: "new-doctor-profile-id",
+    });
+    vi.mocked(rbacService.getRoles).mockResolvedValueOnce([
+      { id: "role-doctor", name: "Doctor" } as never,
+    ]);
+
+    const res = await upsertPersonnel({
+      full_name: "Dr. Ahmed",
+      email: "dr.ahmed@test.io",
+      role: "doctor",
+      status: "active",
+      assignments: [{ clinic_id: CLINIC_1, branch_id: BRANCH_1 }],
+      primary_branch_id: BRANCH_1,
+    });
+
+    expect(mockCreateUser).toHaveBeenCalledWith({
+      email: "dr.ahmed@test.io",
+      metadata: {
+        full_name: "Dr. Ahmed",
+        role: "doctor",
+        tenant_id: CLINIC_1,
+      },
+    });
+    expect(prismaMock.profiles.upsert).toHaveBeenCalledTimes(1);
+    expect(prismaMock.profile_branches.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          profile_id: "new-doctor-profile-id",
+          clinic_id: CLINIC_1,
+          branch_id: BRANCH_1,
+          is_primary: true,
+        },
+      ],
+    });
+    expect(rbacService.assignUserRoles).toHaveBeenCalledWith(
+      CLINIC_1,
+      { profileId: "new-doctor-profile-id", roleIds: ["role-doctor"] },
+      { id: OWNER_PROFILE_ID, email: "owner@test.io" },
+    );
+    expect(mockSyncCoreMembership).toHaveBeenCalledWith({
+      authUserId: "auth-doc-1",
+      email: "dr.ahmed@test.io",
+      fullName: "Dr. Ahmed",
+      phone: null,
+      coreTenantId: CLINIC_1,
+      tenantProfileId: "new-doctor-profile-id",
+      role: "doctor",
+      status: "active",
+    });
+    expect(res).toEqual({
+      success: true,
+      tempPassword: "TempPass!123",
+      fullName: "Dr. Ahmed",
+    });
+  });
+
+  it("rolls back auth user and tenant profile when syncCoreTenantMembership fails", async () => {
+    mockTenant.mockResolvedValueOnce({
+      userId: OWNER_ID,
+      orgId: null,
+      profileId: OWNER_PROFILE_ID,
+      role: "owner",
+      fullName: "Owner",
+      email: "owner@test.io",
+      is_profile_completed: true,
+      is_owner: true,
+      clinicId: CLINIC_1,
+      clinicName: "Fezo",
+      subscriptionPlan: "pro",
+      branchId: BRANCH_1,
+      branchName: "Main Branch",
+      branchLocked: false,
+      profileStatus: "active",
+      clinicStatus: "active",
+      access: { allowed: true, warning: null },
+      auth_user_id: OWNER_ID,
+      schemaName: "fezo_600c3c01_clinic_schema",
+      coreTenantId: CLINIC_1,
+    });
+    prismaMock.clinics.findMany.mockResolvedValueOnce([{ id: CLINIC_1 }]);
+    prismaMock.clinic_branches.findMany.mockResolvedValueOnce([
+      { clinic_id: CLINIC_1, branch_id: BRANCH_1 },
+    ]);
+    mockCreateUser.mockResolvedValueOnce({
+      user: { id: "auth-doc-fail" } as never,
+      tempPassword: "TempPass!123",
+    });
+    prismaMock.profiles.upsert.mockResolvedValueOnce({
+      id: "new-doctor-profile-fail",
+    });
+    vi.mocked(rbacService.getRoles).mockResolvedValueOnce([]);
+    mockSyncCoreMembership.mockRejectedValueOnce(new Error("core sync down"));
+    mockRollbackAuthUser.mockResolvedValueOnce(undefined);
+
+    const res = await upsertPersonnel({
+      full_name: "Dr. Fail",
+      email: "dr.fail@test.io",
+      role: "doctor",
+      status: "active",
+      assignments: [{ clinic_id: CLINIC_1, branch_id: BRANCH_1 }],
+      primary_branch_id: BRANCH_1,
+    });
+
+    expect(mockRollbackAuthUser).toHaveBeenCalledWith(
+      "auth-doc-fail",
+      "fezo_600c3c01_clinic_schema",
+    );
+    expect(res).toEqual({
+      error: "Failed to create the profile. The invitation was rolled back.",
     });
   });
 });

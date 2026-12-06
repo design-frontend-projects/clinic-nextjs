@@ -12,11 +12,14 @@ import { routing } from "@/i18n/routing";
  * to the inviting admin (no dependency on Supabase SMTP). Existing users can be
  * (re-)sent a recovery link via `auth.resetPasswordForEmail`.
  *
- * IMPORTANT: the DB has an active `on_auth_user_created` trigger that inserts a
- * `profiles` row (role `owner`, `tenant_id` NULL) on every new auth user. There
- * is no FK cascade from `profiles.auth_user_id` to `auth.users`, so callers must
- * (a) UPSERT the profile keyed on `auth_user_id` (update the trigger-created row)
- * and (b) roll back via `rollbackAuthUser` (which also deletes the orphan profile).
+ * IMPORTANT: the DB has an active `on_auth_user_created` trigger that syncs
+ * `clinic_core.users` and inserts a `public.profiles` row (`tenant_id` is left
+ * NULL for isolated schema-per-tenant clinics whose UUIDs are not in
+ * `public.clinics`, and populated for legacy shared-schema clinics). Callers
+ * must (a) UPSERT the operational profile in `getTenantDb(schemaName).profiles`
+ * keyed on `auth_user_id` and (b) roll back via `rollbackAuthUser(userId,
+ * schemaName)` so tenant-schema, `clinic_core.users`, `public.profiles`, and
+ * `auth.users` rows are all cleaned up on failure.
  */
 
 export interface AccountMetadata {
@@ -175,10 +178,27 @@ export async function deleteAuthUser(userId: string): Promise<void> {
 }
 
 /**
- * Full rollback for a failed creation: removes the (trigger-created) profile row
- * — there is no FK cascade — and then the auth user, avoiding orphaned records.
+ * Full rollback for a failed creation: removes any orphaned profile row in the
+ * isolated tenant schema (when `schemaName` is provided), `clinic_core.users`,
+ * `public.profiles`, and finally the auth user, avoiding orphaned records.
  */
-export async function rollbackAuthUser(userId: string): Promise<void> {
+export async function rollbackAuthUser(
+  userId: string,
+  schemaName?: string | null,
+): Promise<void> {
+  if (schemaName) {
+    try {
+      const { getTenantDb } = await import("@/lib/db/tenant-context");
+      await getTenantDb(schemaName).profiles.deleteMany({
+        where: { auth_user_id: userId },
+      });
+    } catch (error) {
+      console.error(
+        "Failed to clean up orphaned tenant profile during rollback:",
+        error,
+      );
+    }
+  }
   try {
     const { prismaCore } = await import("@/lib/db/core-prisma");
     await prismaCore.users.deleteMany({ where: { auth_user_id: userId } });

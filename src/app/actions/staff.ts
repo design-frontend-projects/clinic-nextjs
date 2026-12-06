@@ -159,24 +159,22 @@ export async function inviteStaffMember(data: StaffInviteFormData) {
         },
       });
       createdProfileId = profile.id;
+
+      await syncCoreTenantMembership({
+        authUserId: account.user.id,
+        email: parsed.data.email,
+        fullName: parsed.data.full_name,
+        coreTenantId: tenant.coreTenantId,
+        tenantProfileId: createdProfileId,
+        role: "staff",
+        status: "active",
+      });
     } catch (profileError) {
       // Orphan prevention: delete the auth user if profile creation fails
       console.error("Profile creation failed, rolling back auth user:", profileError);
-      await rollbackAuthUser(account.user.id);
+      await rollbackAuthUser(account.user.id, tenant.schemaName);
       return { error: "Failed to create staff profile. Rolled back." };
     }
-
-    await syncCoreTenantMembership({
-      authUserId: account.user.id,
-      email: parsed.data.email,
-      fullName: parsed.data.full_name,
-      coreTenantId: tenant.coreTenantId,
-      tenantProfileId: createdProfileId,
-      role: "staff",
-      status: "active",
-    }).catch((err) => {
-      console.error("[staff] syncCoreTenantMembership failed:", err);
-    });
 
     revalidatePath("/admin/staff");
     return { success: true, tempPassword: account.tempPassword };

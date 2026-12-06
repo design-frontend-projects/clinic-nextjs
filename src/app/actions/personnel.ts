@@ -582,28 +582,28 @@ export async function upsertPersonnel(
           }
         });
       }
+
+      await syncCoreTenantMembership({
+        authUserId: user.id,
+        email: validatedData.email,
+        fullName: validatedData.full_name,
+        phone: validatedData.phone ?? null,
+        coreTenantId: tenant.coreTenantId,
+        tenantProfileId: createdProfileId,
+        role: profileRole,
+        status: validatedData.status === "blocked" ? "blocked" : "active",
+      });
     } catch (error) {
       console.error("Personnel creation failed, rolling back auth user:", error);
-      await rollbackAuthUser(user.id).catch((rollbackError) => {
-        console.error("Rollback auth user failed:", rollbackError);
-      });
+      await rollbackAuthUser(user.id, tenant.schemaName).catch(
+        (rollbackError) => {
+          console.error("Rollback auth user failed:", rollbackError);
+        },
+      );
       return {
         error: "Failed to create the profile. The invitation was rolled back.",
       };
     }
-
-    await syncCoreTenantMembership({
-      authUserId: user.id,
-      email: validatedData.email,
-      fullName: validatedData.full_name,
-      phone: validatedData.phone ?? null,
-      coreTenantId: tenant.coreTenantId,
-      tenantProfileId: createdProfileId,
-      role: profileRole,
-      status: validatedData.status === "blocked" ? "blocked" : "active",
-    }).catch((err) => {
-      console.error("[personnel] syncCoreTenantMembership failed:", err);
-    });
 
     revalidatePersonnelAndBookingPaths();
     return { success: true, tempPassword, fullName: validatedData.full_name };
