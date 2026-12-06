@@ -19,6 +19,7 @@ import {
   isCorePlatformAdmin,
   resolveEffectiveProfileRole,
 } from "@/lib/role-resolution";
+import { resolveDiagramKeyForSpecialty } from "@/lib/body-chart/registry";
 
 export interface TenantInfo {
   userId: string;
@@ -36,6 +37,7 @@ export interface TenantInfo {
   clinicName: string | null;
   clinicStatus: ClinicStatus | null;
   clinicSpecialtyId?: string | null;
+  registrationSpecialtyId?: string | null;
   clinicSpecialtyName?: string | null;
   clinicSpecialtyNameAr?: string | null;
   clinicDiagramKey?: string | null;
@@ -99,6 +101,7 @@ interface CoreTenantWithMeta {
     clinic_name: string;
     schema_name: string | null;
     rejection_reason: string | null;
+    specialty_id: string | null;
   } | null;
   subscription: {
     status: string;
@@ -123,6 +126,7 @@ const CORE_TENANT_INCLUDE = {
       clinic_name: true,
       schema_name: true,
       rejection_reason: true,
+      specialty_id: true,
     },
   },
   subscription: {
@@ -211,6 +215,7 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       clinicName: null,
       clinicStatus: null,
       clinicSpecialtyId: null,
+      registrationSpecialtyId: null,
       clinicSpecialtyName: null,
       clinicSpecialtyNameAr: null,
       clinicDiagramKey: null,
@@ -346,6 +351,7 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
           coreTenant.registration?.clinic_name || coreTenant.tenant_name,
         clinicStatus: null,
         clinicSpecialtyId: null,
+        registrationSpecialtyId: null,
         clinicSpecialtyName: null,
         clinicSpecialtyNameAr: null,
         clinicDiagramKey: null,
@@ -386,6 +392,7 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
           coreTenant.registration?.clinic_name || coreTenant.tenant_name,
         clinicStatus: null,
         clinicSpecialtyId: null,
+        registrationSpecialtyId: null,
         clinicSpecialtyName: null,
         clinicSpecialtyNameAr: null,
         clinicDiagramKey: null,
@@ -577,11 +584,6 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     }
   }
 
-  const clinicSpecialty =
-    !isPlatformAppOwner && clinic?.specialty_id
-      ? await resolveCoreSpecialtyMeta(clinic.specialty_id)
-      : null;
-
   // If no coreTenant was found via user memberships/ownership, attempt lookup
   // by legacy clinic.id / clinic.auth_user_id.
   if (!isPlatformAppOwner && !coreTenant) {
@@ -609,6 +611,22 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       coreTenant = null;
     }
   }
+
+  const registrationSpecialtyId = isPlatformAppOwner
+    ? null
+    : (coreTenant?.registration?.specialty_id ?? null);
+
+  const registrationSpecialty =
+    !isPlatformAppOwner && registrationSpecialtyId
+      ? await resolveCoreSpecialtyMeta(registrationSpecialtyId)
+      : null;
+
+  const clinicSpecialty = isPlatformAppOwner
+    ? null
+    : (registrationSpecialty ??
+      (clinic?.specialty_id && clinic.specialty_id !== registrationSpecialtyId
+        ? await resolveCoreSpecialtyMeta(clinic.specialty_id)
+        : null));
 
   const ownerSubscription = coreTenant?.subscription ?? null;
   const resolvedSubscriptionPlan = ownerSubscription?.plan
@@ -716,7 +734,10 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     clinicId: isPlatformAppOwner ? null : (clinic?.id ?? null),
     clinicName: isPlatformAppOwner ? null : (clinic?.name ?? null),
     clinicStatus: isPlatformAppOwner ? null : (clinic?.status ?? null),
-    clinicSpecialtyId: isPlatformAppOwner ? null : (clinic?.specialty_id ?? null),
+    clinicSpecialtyId: isPlatformAppOwner
+      ? null
+      : (clinicSpecialty?.id ?? registrationSpecialtyId ?? clinic?.specialty_id ?? null),
+    registrationSpecialtyId,
     clinicSpecialtyName: isPlatformAppOwner
       ? null
       : (clinicSpecialty?.name ?? null),
@@ -725,7 +746,7 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       : (clinicSpecialty?.name_ar ?? null),
     clinicDiagramKey: isPlatformAppOwner
       ? null
-      : (clinicSpecialty?.diagram_key ?? null),
+      : (clinicSpecialty ? resolveDiagramKeyForSpecialty(clinicSpecialty) : null),
     subscriptionPlan: isPlatformAppOwner ? "free" : resolvedSubscriptionPlan,
     branchId,
     branchName,

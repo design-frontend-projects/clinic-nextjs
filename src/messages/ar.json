@@ -3258,6 +3258,9 @@
     "colCondition": "الحالة",
     "colSeverity": "الخطورة",
     "colFindings": "الملاحظات والنتائج",
-    "colTreatment": "خطة العلاج"
+    "colTreatment": "خطة العلاج",
+    "lockedToSpecialtyHint": "المخطط مقفل على التخصص المسجل للعيادة",
+    "legacySnapshotNotice": "هذه النسخة السابقة تستخدم مخطط تخصص مختلف وهي للعرض فقط.",
+    "returnToClinicDraft": "العودة إلى مخطط العيادة"
   }
 }

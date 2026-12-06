@@ -3258,6 +3258,9 @@
     "colCondition": "Condition",
     "colSeverity": "Severity",
     "colFindings": "Findings",
-    "colTreatment": "Treatment Plan"
+    "colTreatment": "Treatment Plan",
+    "lockedToSpecialtyHint": "Diagram locked to your clinic's registered specialty",
+    "legacySnapshotNotice": "This historical snapshot uses a different specialty diagram and is read-only.",
+    "returnToClinicDraft": "Return to Clinic Diagram"
   }
 }

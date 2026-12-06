@@ -37,6 +37,7 @@ import {
   extractPartHistory,
   getDiagramDefinition,
 } from "@/lib/body-chart/registry";
+import { filterAllowedDiagramOptions } from "@/lib/body-chart/tenant-diagram-policy";
 import { renderAnimatedSvg } from "@/lib/body-chart/svg-serializer";
 import { useBodyChartStore } from "@/stores/body-chart-store";
 import { AnatomicalSvgCanvas } from "./anatomical-svg-canvas";
@@ -147,27 +148,44 @@ export const BodyChartStudio = forwardRef<
     setSnapshots(context.snapshots);
   }, [context.snapshots]);
 
+  const allowedDiagramKeys = useMemo<DiagramKey[]>(
+    () =>
+      context.allowedDiagramKeys?.length
+        ? context.allowedDiagramKeys
+        : [context.defaultDiagramKey],
+    [context.allowedDiagramKeys, context.defaultDiagramKey],
+  );
+  const allowedDiagramSet = useMemo(
+    () => new Set<DiagramKey>(allowedDiagramKeys),
+    [allowedDiagramKeys],
+  );
+
   // Initial hydration: load requested version OR latest chart for clinic's primary specialty
   useEffect(() => {
     if (initialVersionId) {
       const target = context.snapshots.find((s) => s.id === initialVersionId);
       if (target) {
+        const forceReadOnly =
+          readOnly || !allowedDiagramSet.has(target.diagram_key);
         hydrateFromChart({
           diagramKey: target.diagram_key,
           chartData: target.chart_data,
           overallNotes: target.overall_notes,
           shareWithPatient: target.share_with_patient,
-          viewingVersionId: readOnly ? target.id : null,
+          viewingVersionId: forceReadOnly ? target.id : null,
         });
         return;
       }
     }
 
-    const latestForDefault =
-      context.latestByDiagram[context.defaultDiagramKey] ??
-      context.snapshots[0];
+    const latestForDefault = readOnly
+      ? (context.latestByDiagram[context.defaultDiagramKey] ??
+        context.snapshots[0])
+      : context.latestByDiagram[context.defaultDiagramKey];
 
-    const key = latestForDefault?.diagram_key ?? context.defaultDiagramKey;
+    const key = readOnly
+      ? (latestForDefault?.diagram_key ?? context.defaultDiagramKey)
+      : context.defaultDiagramKey;
     hydrateFromChart({
       diagramKey: key,
       chartData: latestForDefault?.chart_data ?? null,
@@ -176,7 +194,13 @@ export const BodyChartStudio = forwardRef<
       viewingVersionId: readOnly && latestForDefault ? latestForDefault.id : null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [context.patientId, context.defaultDiagramKey, initialVersionId, readOnly]);
+  }, [
+    context.patientId,
+    context.defaultDiagramKey,
+    allowedDiagramSet,
+    initialVersionId,
+    readOnly,
+  ]);
 
   const diagram = useMemo(
     () => getDiagramDefinition(diagramKey),
@@ -198,6 +222,9 @@ export const BodyChartStudio = forwardRef<
     ? (viewingSnapshot.overall_notes ?? "")
     : overallNotes;
   const isViewingHistory = Boolean(viewingSnapshot) && !readOnly;
+  const isViewingLegacyDisallowed = Boolean(
+    viewingSnapshot && !allowedDiagramSet.has(viewingSnapshot.diagram_key),
+  );
 
   const diagramSnapshots = useMemo(
     () => snapshots.filter((s) => s.diagram_key === diagramKey),
@@ -262,6 +289,13 @@ export const BodyChartStudio = forwardRef<
     appointmentId?: string;
     silent?: boolean;
   }): Promise<PatientBodyChartRecord | null> => {
+    if (!allowedDiagramSet.has(diagramKey)) {
+      if (!options?.silent) {
+        toast.error(t("saveFailed"));
+      }
+      return null;
+    }
+
     const effectiveAppointmentId = options?.appointmentId ?? appointmentId;
     if (!effectiveAppointmentId) {
       if (!options?.silent) {
@@ -274,9 +308,7 @@ export const BodyChartStudio = forwardRef<
     const matchedSpecialty =
       context.clinicSpecialty?.diagram_key === diagramKey
         ? context.clinicSpecialty
-        : context.doctorSpecialties.find((s) => s.diagram_key === diagramKey) ??
-          context.allSpecialties.find((s) => s.diagram_key === diagramKey) ??
-          null;
+        : null;
 
     const result = await saveMutation.mutateAsync({
       patientId: context.patientId,
@@ -300,11 +332,19 @@ export const BodyChartStudio = forwardRef<
   };
 
   useImperativeHandle(ref, () => ({
-    hasUnsavedChanges: () => isDirty || Object.keys(draftParts).length > 0,
+    hasUnsavedChanges: () => {
+      if (isViewingLegacyDisallowed || !allowedDiagramSet.has(diagramKey)) {
+        return false;
+      }
+      return isDirty || Object.keys(draftParts).length > 0;
+    },
     saveSnapshot: performSave,
   }));
 
   const handleDiagramSwitch = (nextKey: DiagramKey) => {
+    if (!readOnly && !allowedDiagramSet.has(nextKey)) {
+      return;
+    }
     const latestForKey = snapshots.find((s) => s.diagram_key === nextKey);
     hydrateFromChart({
       diagramKey: nextKey,
@@ -312,6 +352,19 @@ export const BodyChartStudio = forwardRef<
       overallNotes: latestForKey?.overall_notes ?? "",
       shareWithPatient: latestForKey?.share_with_patient ?? true,
       viewingVersionId: readOnly && latestForKey ? latestForKey.id : null,
+    });
+  };
+
+  const handleReturnToClinicDraft = () => {
+    const latestAllowed = snapshots.find(
+      (s) => s.diagram_key === context.defaultDiagramKey,
+    );
+    hydrateFromChart({
+      diagramKey: context.defaultDiagramKey,
+      chartData: latestAllowed?.chart_data ?? null,
+      overallNotes: latestAllowed?.overall_notes ?? "",
+      shareWithPatient: latestAllowed?.share_with_patient ?? true,
+      viewingVersionId: null,
     });
   };
 
@@ -326,7 +379,9 @@ export const BodyChartStudio = forwardRef<
   };
 
   const handleRestoreDraftFromSnapshot = () => {
-    if (!viewingSnapshot) return;
+    if (!viewingSnapshot || !allowedDiagramSet.has(viewingSnapshot.diagram_key)) {
+      return;
+    }
     hydrateFromChart({
       diagramKey: viewingSnapshot.diagram_key,
       chartData: viewingSnapshot.chart_data,
@@ -378,12 +433,22 @@ export const BodyChartStudio = forwardRef<
     : getSerializedChartData();
 
   const availableDiagramOptions = useMemo(() => {
-    if (!readOnly) return DIAGRAM_OPTIONS;
+    if (!readOnly) {
+      return filterAllowedDiagramOptions(allowedDiagramKeys);
+    }
     const presentKeys = new Set(snapshots.map((s) => s.diagram_key));
-    return DIAGRAM_OPTIONS.filter((opt) => presentKeys.has(opt.key));
-  }, [readOnly, snapshots]);
+    const filtered = DIAGRAM_OPTIONS.filter((opt) => presentKeys.has(opt.key));
+    return filtered.length > 0
+      ? filtered
+      : filterAllowedDiagramOptions(allowedDiagramKeys);
+  }, [readOnly, snapshots, allowedDiagramKeys]);
 
   const showDiagramSelector = !readOnly || availableDiagramOptions.length > 1;
+  const isDiagramLocked = !readOnly && availableDiagramOptions.length <= 1;
+  const selectValue =
+    !readOnly && !allowedDiagramSet.has(diagramKey)
+      ? context.defaultDiagramKey
+      : diagramKey;
 
   return (
     <Card className="border border-border/40 bg-card/65 backdrop-blur-md shadow-sm">
@@ -413,10 +478,14 @@ export const BodyChartStudio = forwardRef<
           <div className="flex flex-wrap items-center gap-2">
             {showDiagramSelector && (
               <Select
-                value={diagramKey}
+                value={selectValue}
+                disabled={isDiagramLocked}
                 onValueChange={(val) => handleDiagramSwitch(val as DiagramKey)}
               >
-                <SelectTrigger className="h-8 w-[220px] text-xs">
+                <SelectTrigger
+                  className="h-8 w-[220px] text-xs"
+                  title={isDiagramLocked ? t("lockedToSpecialtyHint") : undefined}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -496,16 +565,7 @@ export const BodyChartStudio = forwardRef<
                 size="sm"
                 variant={!viewingVersionId ? "default" : "outline"}
                 className="h-7 px-2.5 text-xs"
-                onClick={() => {
-                  const latest = diagramSnapshots[0];
-                  hydrateFromChart({
-                    diagramKey,
-                    chartData: latest?.chart_data ?? null,
-                    overallNotes: latest?.overall_notes ?? "",
-                    shareWithPatient: latest?.share_with_patient ?? true,
-                    viewingVersionId: null,
-                  });
-                }}
+                onClick={handleReturnToClinicDraft}
               >
                 {t("liveDraft")}
               </Button>
@@ -538,15 +598,22 @@ export const BodyChartStudio = forwardRef<
         {/* Historical Snapshot Banner */}
         {isViewingHistory && viewingSnapshot && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2.5 text-xs">
-            <span>
-              {t("viewingSnapshotBanner", {
-                version: viewingSnapshot.version,
-                date: format(
-                  new Date(viewingSnapshot.created_at),
-                  "MMM d, yyyy · HH:mm",
-                ),
-              })}
-            </span>
+            <div className="space-y-0.5">
+              <p>
+                {t("viewingSnapshotBanner", {
+                  version: viewingSnapshot.version,
+                  date: format(
+                    new Date(viewingSnapshot.created_at),
+                    "MMM d, yyyy · HH:mm",
+                  ),
+                })}
+              </p>
+              {isViewingLegacyDisallowed && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t("legacySnapshotNotice")}
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -565,15 +632,27 @@ export const BodyChartStudio = forwardRef<
                   ? t("sharedBadge")
                   : t("privateBadge")}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={handleRestoreDraftFromSnapshot}
-              >
-                <RotateCcw className="me-1 h-3 w-3" />
-                {t("restoreToDraft")}
-              </Button>
+              {isViewingLegacyDisallowed ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={handleReturnToClinicDraft}
+                >
+                  <RotateCcw className="me-1 h-3 w-3" />
+                  {t("returnToClinicDraft")}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={handleRestoreDraftFromSnapshot}
+                >
+                  <RotateCcw className="me-1 h-3 w-3" />
+                  {t("restoreToDraft")}
+                </Button>
+              )}
             </div>
           </div>
         )}

@@ -32,6 +32,7 @@ const {
       clinics: { findUnique: vi.fn() },
       doctor_specialties: { findMany: vi.fn() },
       specialties: { findMany: vi.fn() },
+      tenant_registrations: { findUnique: vi.fn() },
       patient_body_charts: {
         findMany: vi.fn(),
         findFirst: vi.fn(),
@@ -46,7 +47,10 @@ const {
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/db/core-prisma", () => ({
-  prismaCore: { specialties: mockPrisma.specialties },
+  prismaCore: {
+    specialties: mockPrisma.specialties,
+    tenant_registrations: mockPrisma.tenant_registrations,
+  },
 }));
 vi.mock("@/lib/auth", () => ({ requireTenantInfo: mockRequireTenantInfo }));
 vi.mock("@/lib/permissions", () => ({ hasPermission: mockHasPermission }));
@@ -70,8 +74,23 @@ const CLINIC_ID = "11111111-1111-4111-8111-111111111111";
 const PATIENT_ID = "22222222-2222-4222-8222-222222222222";
 const DOCTOR_ID = "33333333-3333-4333-8333-333333333333";
 const SPEC_ID = "44444444-4444-4444-8444-444444444444";
+const CARDIO_SPEC_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const ENCOUNTER_ID = "77777777-7777-4777-8777-777777777777";
+
+const DENTISTRY_SPECIALTY = {
+  id: SPEC_ID,
+  name: "Dentistry",
+  name_ar: "الأسنان",
+  diagram_key: "dentistry",
+};
+
+const CARDIOLOGY_SPECIALTY = {
+  id: CARDIO_SPEC_ID,
+  name: "Cardiology",
+  name_ar: "القلب",
+  diagram_key: "cardiology",
+};
 
 describe("body-chart server actions", () => {
   beforeEach(() => {
@@ -85,6 +104,12 @@ describe("body-chart server actions", () => {
       email: "dentist@clinic.com",
       clinicName: "Smile Clinic",
       clinicSpecialtyId: SPEC_ID,
+      registrationSpecialtyId: SPEC_ID,
+    });
+    mockPrisma.clinics.findUnique.mockResolvedValue({ specialty_id: SPEC_ID });
+    mockPrisma.specialties.findMany.mockResolvedValue([DENTISTRY_SPECIALTY]);
+    mockPrisma.tenant_registrations.findUnique.mockResolvedValue({
+      specialty_id: SPEC_ID,
     });
   });
 
@@ -365,5 +390,192 @@ describe("body-chart server actions", () => {
         },
       }),
     );
+  });
+
+  it("getPatientBodyCharts scopes allowedDiagramKeys to tenant_registrations.specialty_id, ignores disallowed requestedDiagramKey, and preserves legacy snapshots", async () => {
+    mockPrisma.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      first_name: "Ali",
+      last_name: "Hassan",
+    });
+    mockPrisma.clinics.findUnique.mockResolvedValue({
+      specialty_id: CARDIO_SPEC_ID,
+    });
+    mockPrisma.doctor_specialties.findMany.mockResolvedValue([
+      { specialty_id: CARDIO_SPEC_ID },
+    ]);
+    mockPrisma.specialties.findMany.mockResolvedValue([
+      DENTISTRY_SPECIALTY,
+      CARDIOLOGY_SPECIALTY,
+    ]);
+    mockPrisma.patient_body_charts.findMany.mockResolvedValue([
+      {
+        id: "99999999-9999-4999-8999-999999999999",
+        clinic_id: CLINIC_ID,
+        patient_id: PATIENT_ID,
+        specialty_id: CARDIO_SPEC_ID,
+        diagram_key: "cardiology",
+        encounter_id: ENCOUNTER_ID,
+        appointment_id: APPT_ID,
+        doctor_id: DOCTOR_ID,
+        version: 1,
+        title: null,
+        overall_notes: "Legacy cardio snapshot",
+        chart_data: createEmptyBodyChartData("cardiology"),
+        animated_svg: "<svg></svg>",
+        share_with_patient: true,
+        created_at: new Date("2026-11-20T10:00:00Z"),
+        updated_at: new Date("2026-11-20T10:00:00Z"),
+        profiles: { full_name: "Dr. Cardio" },
+      },
+    ]);
+
+    const context = await getPatientBodyCharts(PATIENT_ID, "cardiology");
+    expect(context.allowedDiagramKeys).toEqual(["dentistry"]);
+    expect(context.defaultDiagramKey).toBe("dentistry");
+    expect(context.clinicSpecialty?.id).toBe(SPEC_ID);
+    expect(context.snapshots).toHaveLength(1);
+    expect(context.snapshots[0]?.diagram_key).toBe("cardiology");
+  });
+
+  it("getPatientBodyCharts falls back to clinics.specialty_id then general_body when registration specialty_id is null", async () => {
+    mockPrisma.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      first_name: "Ali",
+      last_name: "Hassan",
+    });
+    mockRequireTenantInfo.mockResolvedValue({
+      clinicId: CLINIC_ID,
+      branchId: null,
+      profileId: DOCTOR_ID,
+      role: "doctor",
+      fullName: "Dr. Cardio",
+      email: "cardio@clinic.com",
+      clinicName: "Heart Clinic",
+      clinicSpecialtyId: CARDIO_SPEC_ID,
+      registrationSpecialtyId: null,
+    });
+    mockPrisma.clinics.findUnique.mockResolvedValue({
+      specialty_id: CARDIO_SPEC_ID,
+    });
+    mockPrisma.doctor_specialties.findMany.mockResolvedValue([]);
+    mockPrisma.specialties.findMany.mockResolvedValue([CARDIOLOGY_SPECIALTY]);
+    mockPrisma.patient_body_charts.findMany.mockResolvedValue([]);
+
+    const clinicFallback = await getPatientBodyCharts(PATIENT_ID);
+    expect(clinicFallback.allowedDiagramKeys).toEqual(["cardiology"]);
+    expect(clinicFallback.defaultDiagramKey).toBe("cardiology");
+
+    mockPrisma.clinics.findUnique.mockResolvedValue({ specialty_id: null });
+    const generalFallback = await getPatientBodyCharts(PATIENT_ID, "dentistry");
+    expect(generalFallback.allowedDiagramKeys).toEqual(["general_body"]);
+    expect(generalFallback.defaultDiagramKey).toBe("general_body");
+    expect(generalFallback.clinicSpecialty).toBeNull();
+  });
+
+  it("rejects savePatientBodyChart when diagramKey does not match tenant registration specialty", async () => {
+    mockPrisma.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      first_name: "Ali",
+      last_name: "Hassan",
+    });
+
+    const res = await savePatientBodyChart({
+      patientId: PATIENT_ID,
+      appointmentId: APPT_ID,
+      diagramKey: "cardiology",
+      shareWithPatient: true,
+      locale: "en",
+      chartData: createEmptyBodyChartData("cardiology"),
+    });
+
+    expect(res).toEqual({
+      error:
+        "Selected diagram is not allowed for this clinic's registered specialty",
+    });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects savePatientBodyChart when submitted specialtyId mismatches tenant registration specialty", async () => {
+    mockPrisma.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      first_name: "Ali",
+      last_name: "Hassan",
+    });
+
+    const res = await savePatientBodyChart({
+      patientId: PATIENT_ID,
+      appointmentId: APPT_ID,
+      diagramKey: "dentistry",
+      specialtyId: CARDIO_SPEC_ID,
+      shareWithPatient: true,
+      locale: "en",
+      chartData: createEmptyBodyChartData("dentistry"),
+    });
+
+    expect(res).toEqual({
+      error:
+        "Selected specialty does not match this clinic's registered specialty",
+    });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("allows general_body save and rejects non-general diagrams when tenant and clinic specialties are both null", async () => {
+    mockRequireTenantInfo.mockResolvedValue({
+      clinicId: CLINIC_ID,
+      branchId: null,
+      profileId: DOCTOR_ID,
+      role: "doctor",
+      fullName: "Dr. General",
+      email: "general@clinic.com",
+      clinicName: "General Clinic",
+      clinicSpecialtyId: null,
+      registrationSpecialtyId: null,
+    });
+    mockPrisma.clinics.findUnique.mockResolvedValue({ specialty_id: null });
+    mockPrisma.specialties.findMany.mockResolvedValue([]);
+    mockPrisma.patients.findFirst.mockResolvedValue({
+      id: PATIENT_ID,
+      first_name: "Ali",
+      last_name: "Hassan",
+    });
+    mockPrisma.appointments.findFirst.mockResolvedValue({
+      id: APPT_ID,
+      status: "scheduled",
+      branch_id: null,
+    });
+    mockTx.patient_body_charts.findFirst.mockResolvedValue(null);
+    mockTx.patient_body_charts.create.mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "55555555-5555-4555-8555-555555555555",
+        ...data,
+        created_at: new Date("2026-11-27T12:00:00Z"),
+        updated_at: new Date("2026-11-27T12:00:00Z"),
+        profiles: { full_name: "Dr. General" },
+      }),
+    );
+
+    const disallowedRes = await savePatientBodyChart({
+      patientId: PATIENT_ID,
+      appointmentId: APPT_ID,
+      diagramKey: "dentistry",
+      shareWithPatient: true,
+      locale: "en",
+      chartData: createEmptyBodyChartData("dentistry"),
+    });
+    expect(disallowedRes).toEqual({
+      error:
+        "Selected diagram is not allowed for this clinic's registered specialty",
+    });
+
+    const allowedRes = await savePatientBodyChart({
+      patientId: PATIENT_ID,
+      appointmentId: APPT_ID,
+      diagramKey: "general_body",
+      shareWithPatient: true,
+      locale: "en",
+      chartData: createEmptyBodyChartData("general_body"),
+    });
+    expect("success" in allowedRes && allowedRes.success).toBe(true);
   });
 });

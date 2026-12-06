@@ -24,6 +24,12 @@ import {
   isDiagramKey,
   resolveDiagramKeyForSpecialty,
 } from "@/lib/body-chart/registry";
+import {
+  buildTenantDiagramScope,
+  validateDiagramSelectionForTenant,
+  type RawSpecialtyRecord,
+  type TenantDiagramScope,
+} from "@/lib/body-chart/tenant-diagram-policy";
 import { renderAnimatedSvg } from "@/lib/body-chart/svg-serializer";
 
 function isPractitioner(role: string): boolean {
@@ -109,6 +115,84 @@ function toSpecialtyOption(s: {
   };
 }
 
+async function resolveRegistrationSpecialtyId(tenant: {
+  clinicId: string;
+  coreTenantId?: string | null;
+  registrationSpecialtyId?: string | null;
+}): Promise<string | null> {
+  if (tenant.registrationSpecialtyId !== undefined) {
+    return tenant.registrationSpecialtyId;
+  }
+  const coreTenantId = tenant.coreTenantId ?? tenant.clinicId;
+  if (!coreTenantId || !prismaCore.tenant_registrations?.findUnique) {
+    return null;
+  }
+  const registration = await prismaCore.tenant_registrations.findUnique({
+    where: { tenant_id: coreTenantId },
+    select: { specialty_id: true },
+  });
+  return registration?.specialty_id ?? null;
+}
+
+async function resolveTenantDiagramScope(
+  tenant: {
+    clinicId: string;
+    coreTenantId?: string | null;
+    registrationSpecialtyId?: string | null;
+  },
+  db: ReturnType<typeof getTenantDb>,
+  preloadedClinicSpecialtyId?: string | null,
+  preloadedSpecialtyMap?: Map<string, RawSpecialtyRecord>,
+): Promise<TenantDiagramScope> {
+  const [registrationSpecialtyId, clinicSpecialtyId] = await Promise.all([
+    resolveRegistrationSpecialtyId(tenant),
+    preloadedClinicSpecialtyId !== undefined
+      ? Promise.resolve(preloadedClinicSpecialtyId)
+      : db.clinics
+          .findUnique({
+            where: { id: tenant.clinicId },
+            select: { specialty_id: true },
+          })
+          .then((row) => row?.specialty_id ?? null),
+  ]);
+
+  const candidateIds = Array.from(
+    new Set(
+      [registrationSpecialtyId, clinicSpecialtyId].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  );
+
+  const specialtyMap = new Map<string, RawSpecialtyRecord>(
+    preloadedSpecialtyMap ?? [],
+  );
+  const missingIds = candidateIds.filter((id) => !specialtyMap.has(id));
+
+  if (missingIds.length > 0 && prismaCore.specialties?.findMany) {
+    const rows =
+      (await prismaCore.specialties.findMany({
+        where: { id: { in: missingIds } },
+        select: { id: true, name: true, name_ar: true, diagram_key: true },
+      })) ?? [];
+    for (const row of rows) {
+      specialtyMap.set(row.id, row);
+    }
+  }
+
+  const registrationSpecialty = registrationSpecialtyId
+    ? (specialtyMap.get(registrationSpecialtyId) ?? null)
+    : null;
+  const clinicSpecialty = clinicSpecialtyId
+    ? (specialtyMap.get(clinicSpecialtyId) ?? null)
+    : null;
+
+  return buildTenantDiagramScope({
+    registrationSpecialty,
+    clinicSpecialty,
+  });
+}
+
 async function fetchCoreSpecialtyLabels(
   ids: Array<string | null | undefined>,
 ): Promise<Map<string, SpecialtyLabel>> {
@@ -146,7 +230,7 @@ export async function getPatientBodyCharts(
     throw new Error("Patient not found");
   }
 
-  const [clinic, doctorLinks, allSpecialtiesRows, snapshotRows] =
+  const [clinic, doctorLinks, allSpecialtiesRows, snapshotRows, registrationSpecialtyId] =
     await Promise.all([
       db.clinics.findUnique({
         where: { id: tenant.clinicId },
@@ -171,10 +255,14 @@ export async function getPatientBodyCharts(
         orderBy: [{ created_at: "desc" }, { version: "desc" }],
         take: 100,
       }),
+      resolveRegistrationSpecialtyId(tenant),
     ]);
 
-  const allSpecialtyMap = new Map(allSpecialtiesRows.map((s) => [s.id, s]));
+  const allSpecialtyMap = new Map<string, RawSpecialtyRecord>(
+    allSpecialtiesRows.map((s) => [s.id, s]),
+  );
   const missingSpecialtyIds = [
+    registrationSpecialtyId,
     clinic?.specialty_id,
     ...doctorLinks.map((d) => d.specialty_id),
     ...snapshotRows.map((r) => r.specialty_id),
@@ -192,12 +280,14 @@ export async function getPatientBodyCharts(
     }
   }
 
-  const clinicSpecialtyRow = clinic?.specialty_id
-    ? allSpecialtyMap.get(clinic.specialty_id) ?? null
-    : null;
-  const clinicSpecialty = clinicSpecialtyRow
-    ? toSpecialtyOption(clinicSpecialtyRow)
-    : null;
+  const scope = await resolveTenantDiagramScope(
+    { ...tenant, registrationSpecialtyId },
+    db,
+    clinic?.specialty_id ?? null,
+    allSpecialtyMap,
+  );
+  const clinicSpecialty = scope.specialty;
+  const allowedDiagramKeys = [...scope.allowedDiagramKeys];
 
   const doctorSpecialties = doctorLinks
     .map((l) => allSpecialtyMap.get(l.specialty_id))
@@ -225,12 +315,11 @@ export async function getPatientBodyCharts(
   }
 
   const defaultDiagramKey: DiagramKey =
-    requestedDiagramKey && isDiagramKey(requestedDiagramKey)
+    requestedDiagramKey &&
+    isDiagramKey(requestedDiagramKey) &&
+    allowedDiagramKeys.includes(requestedDiagramKey)
       ? requestedDiagramKey
-      : clinicSpecialty?.diagram_key ??
-        doctorSpecialties[0]?.diagram_key ??
-        snapshots[0]?.diagram_key ??
-        "general_body";
+      : scope.allowedDiagramKey;
 
   return {
     patientId: patient.id,
@@ -240,6 +329,7 @@ export async function getPatientBodyCharts(
     clinicSpecialty,
     doctorSpecialties,
     allSpecialties,
+    allowedDiagramKeys,
     defaultDiagramKey,
     snapshots,
     latestByDiagram,
@@ -271,6 +361,19 @@ export async function savePatientBodyChart(
     });
     if (!patient) {
       return { error: "Patient not found" };
+    }
+
+    const scope = await resolveTenantDiagramScope(tenant, db);
+    const scopeValidation = validateDiagramSelectionForTenant(
+      {
+        diagramKey: data.diagramKey,
+        chartDataDiagramKey: data.chartData.diagramKey,
+        specialtyId: data.specialtyId,
+      },
+      scope,
+    );
+    if (!scopeValidation.valid) {
+      return { error: scopeValidation.error };
     }
 
     const diagram = getDiagramDefinition(data.diagramKey);
@@ -367,7 +470,7 @@ export async function savePatientBodyChart(
           clinic_id: tenant.clinicId,
           branch_id: appointment.branch_id ?? tenant.branchId ?? null,
           patient_id: data.patientId,
-          specialty_id: data.specialtyId ?? tenant.clinicSpecialtyId ?? null,
+          specialty_id: scope.specialty?.id ?? null,
           diagram_key: data.diagramKey,
           encounter_id: data.encounterId ?? null,
           appointment_id: appointment.id,

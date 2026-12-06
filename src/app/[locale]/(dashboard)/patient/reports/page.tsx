@@ -36,6 +36,9 @@ export default function PatientBodyReportsPage() {
       clinicSpecialty: null,
       doctorSpecialties: [],
       allSpecialties: [],
+      allowedDiagramKeys: Array.from(
+        new Set(data.charts.map((c) => c.diagram_key)),
+      ),
       defaultDiagramKey: data.charts[0].diagram_key,
       snapshots: data.charts,
       latestByDiagram,

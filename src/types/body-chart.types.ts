@@ -208,6 +208,7 @@ export interface PatientBodyChartContext {
   clinicSpecialty: SpecialtyOption | null;
   doctorSpecialties: SpecialtyOption[];
   allSpecialties: SpecialtyOption[];
+  allowedDiagramKeys: DiagramKey[];
   defaultDiagramKey: DiagramKey;
   snapshots: PatientBodyChartRecord[];
   latestByDiagram: Partial<Record<DiagramKey, PatientBodyChartRecord>>;
