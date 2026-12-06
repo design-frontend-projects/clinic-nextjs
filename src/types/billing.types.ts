@@ -208,6 +208,10 @@ export type InvoiceListRow = {
   id: string;
   clinic_id: string;
   branch_id: string | null;
+  branch?: {
+    id: string;
+    name: string;
+  } | null;
   patient_id: string | null;
   appointment_id: string | null;
   created_by: string | null;

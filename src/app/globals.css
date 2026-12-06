@@ -362,3 +362,39 @@
 .dark .text-display-md {
   letter-spacing: -0.01em;
 }
+
+/* Isolated A4 print styles for Billing Analytics & Aggregation Report */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body[data-printing-invoice-report="true"] * {
+    visibility: hidden !important;
+  }
+
+  body[data-printing-invoice-report="true"] #printable-invoice-report,
+  body[data-printing-invoice-report="true"] #printable-invoice-report * {
+    visibility: visible !important;
+  }
+
+  body[data-printing-invoice-report="true"] #printable-invoice-report {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  body[data-printing-invoice-report="true"] .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

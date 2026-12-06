@@ -17,6 +17,8 @@ import {
   canEditInvoice,
   isBillingRole,
 } from "@/lib/invoice-permissions";
+import { requirePermission } from "@/lib/permissions";
+import { isBranchLockedRole } from "@/types/clinic.types";
 import { auditService } from "@/features/rbac/services/audit.service";
 import {
   computeCategoryDeductions,
@@ -944,10 +946,22 @@ export async function getInvoiceDetails(
   invoiceId: string,
 ): Promise<InvoiceDetails | null> {
   const tenant = await requireTenantInfo();
+  const billingRole = isBillingRole(tenant.role);
+  if (!billingRole) {
+    await requirePermission("invoice.read");
+  }
   const db = getTenantDb(tenant.schemaName);
+  const enforceBranchId =
+    !billingRole && isBranchLockedRole(tenant.role)
+      ? (tenant.branchId ?? null)
+      : null;
 
   const invoice = await db.invoices.findFirst({
-    where: { id: invoiceId, clinic_id: tenant.clinicId },
+    where: {
+      id: invoiceId,
+      clinic_id: tenant.clinicId,
+      ...(enforceBranchId ? { branch_id: enforceBranchId } : {}),
+    },
     include: {
       clinics: { select: { name: true, email: true, phone: true } },
       patients: {

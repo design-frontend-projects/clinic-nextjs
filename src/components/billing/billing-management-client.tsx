@@ -1,12 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  BarChart3,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   History,
+  Info,
   Mail,
   MessageCircle,
   Pencil,
@@ -19,7 +24,10 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
-import { getInvoices } from "@/app/actions/admin";
+import {
+  getInvoiceAnalyticsAction,
+  getInvoiceFilterOptionsAction,
+} from "@/app/actions/billing-analytics";
 import {
   sendInvoiceEmail,
   sendInvoiceWhatsApp,
@@ -30,15 +38,23 @@ import {
   canEditInvoice,
   canMarkInvoiceAsPaid,
 } from "@/lib/invoice-permissions";
+import { useBillingAnalyticsStore } from "@/stores/billing-analytics-store";
 import type { InvoiceListRow } from "@/types/billing.types";
+import type { BillingPageMode } from "@/types/billing-analytics.types";
 import { BillingCatalogTab } from "@/components/billing/billing-catalog-tab";
 import { CreateInvoiceDialog } from "@/components/billing/create-invoice-dialog";
 import {
   EditInvoiceDialog,
   type EditableInvoiceTarget,
 } from "@/components/billing/edit-invoice-dialog";
+import { InvoiceAggregationBuilder } from "@/components/billing/invoice-aggregation-builder";
+import { InvoiceAnalyticsCharts } from "@/components/billing/invoice-analytics-charts";
+import { InvoiceExportMenu } from "@/components/billing/invoice-export-menu";
+import { InvoiceFilterBar } from "@/components/billing/invoice-filter-bar";
 import { InvoiceHistoryDialog } from "@/components/billing/invoice-history-dialog";
+import { InvoiceKpiStrip } from "@/components/billing/invoice-kpi-strip";
 import { InvoicePrintDialog } from "@/components/billing/invoice-print-dialog";
+import { InvoiceReportPrintDialog } from "@/components/billing/invoice-report-print-dialog";
 import {
   MarkPaidDialog,
   type MarkPaidTarget,
@@ -60,7 +76,13 @@ function insuranceTotal(invoice: InvoiceListRow): number {
   );
 }
 
-export function BillingManagementClient() {
+interface BillingManagementClientProps {
+  mode?: BillingPageMode;
+}
+
+export function BillingManagementClient({
+  mode = "admin",
+}: BillingManagementClientProps) {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
   const { formatMoney } = useTenantCurrency();
@@ -77,17 +99,85 @@ export function BillingManagementClient() {
   const [printingInvoiceId, setPrintingInvoiceId] = useState<string | null>(
     null,
   );
+  const [printReportOpen, setPrintReportOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+
+  const {
+    search,
+    datePreset,
+    dateFrom,
+    dateTo,
+    statuses,
+    paymentMethods,
+    categories,
+    insuranceMode,
+    insuranceProviderId,
+    creatorId,
+    onlyMine,
+    branchId,
+    minAmount,
+    maxAmount,
+    groupBy,
+    analyticsExpanded,
+    setAnalyticsExpanded,
+  } = useBillingAnalyticsStore();
+
+  const filterPayload = useMemo(
+    () => ({
+      mode,
+      search,
+      datePreset,
+      dateFrom,
+      dateTo,
+      statuses,
+      paymentMethods,
+      categories,
+      insuranceMode,
+      insuranceProviderId,
+      creatorId,
+      onlyMine,
+      branchId,
+      minAmount,
+      maxAmount,
+      groupBy,
+    }),
+    [
+      mode,
+      search,
+      datePreset,
+      dateFrom,
+      dateTo,
+      statuses,
+      paymentMethods,
+      categories,
+      insuranceMode,
+      insuranceProviderId,
+      creatorId,
+      onlyMine,
+      branchId,
+      minAmount,
+      maxAmount,
+      groupBy,
+    ],
+  );
 
   const { data: tenant } = useQuery({
     queryKey: ["tenant-info"],
     queryFn: () => fetchTenantInfoAction(),
   });
 
-  const { data: invoices = [] } = useQuery({
-    queryKey: ["invoices"],
-    queryFn: () => getInvoices(),
+  const { data: filterOptions } = useQuery({
+    queryKey: ["invoices", "filter-options", mode],
+    queryFn: () => getInvoiceFilterOptionsAction(mode),
   });
+
+  const { data: analytics, isLoading: analyticsLoading } = useQuery({
+    queryKey: ["invoices", "analytics", mode, filterPayload],
+    queryFn: () => getInvoiceAnalyticsAction(filterPayload),
+  });
+
+  const invoices = analytics?.invoices ?? [];
+  const isReadOnly = mode === "staff" || Boolean(analytics?.readOnly);
 
   const actor = tenant
     ? { profileId: tenant.profileId, role: tenant.role }
@@ -189,16 +279,10 @@ export function BillingManagementClient() {
             </p>
             <p className="text-xs capitalize text-muted-foreground">
               {row.original.invoice_type || t("table.general")}
+              {row.original.creator?.full_name
+                ? ` · ${row.original.creator.full_name}`
+                : ""}
             </p>
-            {row.original.appointments && (
-              <p className="text-[11px] text-muted-foreground">
-                {t("table.appointment")}:{" "}
-                {format(
-                  new Date(row.original.appointments.appointment_date),
-                  "MMM d, h:mm a",
-                )}
-              </p>
-            )}
           </div>
         </div>
       ),
@@ -211,7 +295,7 @@ export function BillingManagementClient() {
         if (!p) return t("table.walkIn");
         return (
           <div>
-            <p className="font-medium text-sm">
+            <p className="text-sm font-medium">
               {`${p.first_name || ""} ${p.last_name || ""}`.trim()}
             </p>
             {(p.phone || p.email) && (
@@ -227,7 +311,7 @@ export function BillingManagementClient() {
       accessorKey: "total_amount",
       header: t("table.amount"),
       cell: ({ row }) => (
-        <p className="font-semibold">
+        <p className="font-semibold tabular-nums">
           {formatMoney(Number(row.original.total_amount || 0))}
         </p>
       ),
@@ -247,7 +331,7 @@ export function BillingManagementClient() {
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
             <div>
-              <p className="text-sm font-medium text-emerald-600">
+              <p className="text-sm font-medium tabular-nums text-emerald-600">
                 −{formatMoney(covered)}
               </p>
               {provider && (
@@ -262,7 +346,7 @@ export function BillingManagementClient() {
       id: "patient_pays",
       header: t("table.patientPays"),
       cell: ({ row }) => (
-        <p className="font-semibold">
+        <p className="font-semibold tabular-nums">
           {formatMoney(
             Math.max(
               0,
@@ -292,7 +376,7 @@ export function BillingManagementClient() {
         const diff = Math.round((netPayable - totalPaid) * 100) / 100;
         return (
           <div>
-            <p className="text-sm">
+            <p className="text-sm tabular-nums">
               {formatMoney(totalPaid)}{" "}
               <span className="text-muted-foreground">
                 / {formatMoney(netPayable)}
@@ -323,8 +407,8 @@ export function BillingManagementClient() {
       header: "",
       cell: ({ row }) => {
         const inv = row.original;
-        const canPay = canMarkInvoiceAsPaid(inv, actor);
-        const canEdit = canEditInvoice(inv, actor);
+        const canPay = !isReadOnly && canMarkInvoiceAsPaid(inv, actor);
+        const canEdit = !isReadOnly && canEditInvoice(inv, actor);
         const editTooltip =
           inv.status === "cancelled"
             ? t("actions.editLockedCancelled")
@@ -347,16 +431,18 @@ export function BillingManagementClient() {
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={!canEdit}
-              onClick={() => openEditDialog(inv)}
-              title={editTooltip}
-              aria-label={t("actions.editItems")}
-            >
-              <Pencil className="h-4 w-4" />
-            </Button>
+            {!isReadOnly && (
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={!canEdit}
+                onClick={() => openEditDialog(inv)}
+                title={editTooltip}
+                aria-label={t("actions.editItems")}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -381,92 +467,196 @@ export function BillingManagementClient() {
             >
               <Printer className="h-4 w-4" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={isPending || !inv.patients?.phone}
-              onClick={() => handleQuickWhatsApp(inv)}
-              title={
-                inv.patients?.phone
-                  ? t("actions.sendWhatsApp")
-                  : t("actions.noPatientPhone")
-              }
-              aria-label={t("actions.sendWhatsApp")}
-            >
-              <MessageCircle className="h-4 w-4 text-emerald-600" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={isPending || !inv.patients?.email}
-              onClick={() => handleQuickEmail(inv)}
-              title={
-                inv.patients?.email
-                  ? t("actions.sendEmail")
-                  : t("actions.noPatientEmail")
-              }
-              aria-label={t("actions.sendEmail")}
-            >
-              <Mail className="h-4 w-4 text-sky-600" />
-            </Button>
+            {!isReadOnly && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={isPending || !inv.patients?.phone}
+                  onClick={() => handleQuickWhatsApp(inv)}
+                  title={
+                    inv.patients?.phone
+                      ? t("actions.sendWhatsApp")
+                      : t("actions.noPatientPhone")
+                  }
+                  aria-label={t("actions.sendWhatsApp")}
+                >
+                  <MessageCircle className="h-4 w-4 text-emerald-600" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={isPending || !inv.patients?.email}
+                  onClick={() => handleQuickEmail(inv)}
+                  title={
+                    inv.patients?.email
+                      ? t("actions.sendEmail")
+                      : t("actions.noPatientEmail")
+                  }
+                  aria-label={t("actions.sendEmail")}
+                >
+                  <Mail className="h-4 w-4 text-sky-600" />
+                </Button>
+              </>
+            )}
           </div>
         );
       },
     },
   ];
 
+  const branchCount = filterOptions?.branches.length ?? 0;
+
+  const invoicesWorkspace = (
+    <div className="space-y-4">
+      <InvoiceFilterBar mode={mode} options={filterOptions} />
+
+      <InvoiceKpiStrip
+        kpis={analytics?.kpis}
+        cancelledExcludedByDefault={analytics?.cancelledExcludedByDefault}
+        isLoading={analyticsLoading}
+      />
+
+      {/* Collapsible Charts & Aggregations Panel */}
+      <div className="space-y-3 rounded-[var(--radius-card)] border border-hairline bg-surface/60 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setAnalyticsExpanded(!analyticsExpanded)}
+            className="flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary"
+          >
+            <BarChart3 className="h-4 w-4 text-primary" />
+            <span>{t("analytics.panelTitle")}</span>
+            {analyticsExpanded ? (
+              <ChevronUp className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            )}
+          </button>
+
+          <span className="text-xs text-muted-foreground">
+            {analytics
+              ? t("analytics.matchingSummary", {
+                  count: analytics.totalMatchingCount,
+                })
+              : ""}
+          </span>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {analyticsExpanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-4 overflow-hidden"
+            >
+              <InvoiceAnalyticsCharts
+                trendSeries={analytics?.trendSeries ?? []}
+                trendGranularity={analytics?.trendGranularity ?? "day"}
+                statusBreakdown={analytics?.statusBreakdown ?? []}
+                paymentMethodBreakdown={analytics?.paymentMethodBreakdown ?? []}
+                categoryBreakdown={analytics?.categoryBreakdown ?? []}
+                isLoading={analyticsLoading}
+              />
+
+              {analytics && (
+                <InvoiceAggregationBuilder
+                  mode={mode}
+                  branchCount={branchCount}
+                  groupedRows={analytics.groupedRows}
+                  groupedTotals={analytics.groupedTotals}
+                />
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {analytics?.tableTruncated && (
+        <div className="flex items-center gap-2 rounded-md border border-hairline bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <Info className="h-4 w-4 shrink-0 text-primary" />
+          <span>
+            {t("analytics.tableTruncatedNotice", {
+              shown: invoices.length,
+              total: analytics.totalMatchingCount,
+            })}
+          </span>
+        </div>
+      )}
+
+      <DataTable columns={columns} data={invoices} />
+    </div>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">{t("title")}</h1>
-          <p className="text-muted-foreground">{t("subtitle")}</p>
+          <p className="text-muted-foreground">
+            {mode === "staff" ? t("staffSubtitle") : t("subtitle")}
+          </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          {t("createInvoice")}
-        </Button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <InvoiceExportMenu
+            mode={mode}
+            onOpenPrintReport={() => setPrintReportOpen(true)}
+            disabled={analyticsLoading || !analytics}
+          />
+          {!isReadOnly && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="me-2 h-4 w-4" />
+              {t("createInvoice")}
+            </Button>
+          )}
+        </div>
       </div>
 
-      <Tabs defaultValue="invoices" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="invoices" className="gap-2">
-            <Receipt className="h-4 w-4" />
-            {t("tabs.invoices")}
-          </TabsTrigger>
-          <TabsTrigger value="catalog" className="gap-2">
-            <Tags className="h-4 w-4" />
-            {t("tabs.catalog")}
-          </TabsTrigger>
-        </TabsList>
+      {isReadOnly ? (
+        invoicesWorkspace
+      ) : (
+        <Tabs defaultValue="invoices" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="invoices" className="gap-2">
+              <Receipt className="h-4 w-4" />
+              {t("tabs.invoices")}
+            </TabsTrigger>
+            <TabsTrigger value="catalog" className="gap-2">
+              <Tags className="h-4 w-4" />
+              {t("tabs.catalog")}
+            </TabsTrigger>
+          </TabsList>
 
-        <TabsContent value="invoices" className="space-y-4">
-          <DataTable
-            columns={columns}
-            data={invoices}
-            searchKey="id"
-            searchPlaceholder={t("searchInvoices")}
+          <TabsContent value="invoices" className="space-y-4">
+            {invoicesWorkspace}
+          </TabsContent>
+
+          <TabsContent value="catalog" className="space-y-4">
+            <BillingCatalogTab />
+          </TabsContent>
+        </Tabs>
+      )}
+
+      {!isReadOnly && (
+        <>
+          <CreateInvoiceDialog open={createOpen} onOpenChange={setCreateOpen} />
+
+          <EditInvoiceDialog
+            invoice={editingInvoice}
+            open={!!editingInvoice}
+            onOpenChange={(open) => !open && setEditingInvoice(null)}
           />
-        </TabsContent>
 
-        <TabsContent value="catalog" className="space-y-4">
-          <BillingCatalogTab />
-        </TabsContent>
-      </Tabs>
-
-      <CreateInvoiceDialog open={createOpen} onOpenChange={setCreateOpen} />
-
-      <EditInvoiceDialog
-        invoice={editingInvoice}
-        open={!!editingInvoice}
-        onOpenChange={(open) => !open && setEditingInvoice(null)}
-      />
-
-      <MarkPaidDialog
-        invoice={payingInvoice}
-        open={!!payingInvoice}
-        onOpenChange={(open) => !open && setPayingInvoice(null)}
-      />
+          <MarkPaidDialog
+            invoice={payingInvoice}
+            open={!!payingInvoice}
+            onOpenChange={(open) => !open && setPayingInvoice(null)}
+          />
+        </>
+      )}
 
       <InvoiceHistoryDialog
         invoiceId={historyInvoice?.id ?? null}
@@ -480,7 +670,16 @@ export function BillingManagementClient() {
         open={!!printingInvoiceId}
         onOpenChange={(open) => !open && setPrintingInvoiceId(null)}
       />
+
+      <InvoiceReportPrintDialog
+        open={printReportOpen}
+        onOpenChange={setPrintReportOpen}
+        mode={mode}
+        clinicName={tenant?.clinicName}
+        branchName={tenant?.branchName}
+        branchCount={branchCount}
+        analytics={analytics}
+      />
     </div>
   );
 }
-

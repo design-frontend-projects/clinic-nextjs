@@ -1,5 +1,5 @@
 import { BillingManagementClient } from "@/components/billing/billing-management-client";
 
 export default function BillingPage() {
-  return <BillingManagementClient />;
+  return <BillingManagementClient mode="admin" />;
 }
