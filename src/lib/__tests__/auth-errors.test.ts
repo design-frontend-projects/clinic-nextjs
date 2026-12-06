@@ -125,6 +125,12 @@ describe("mapSignUpErrorKey & mapSignUpFieldErrorKey", () => {
       mapSignUpErrorKey("Selected clinic specialty is not available."),
     ).toBe("errors.specialtyUnavailable");
     expect(
+      mapSignUpErrorKey("Selected country is not available."),
+    ).toBe("errors.countryUnavailable");
+    expect(
+      mapSignUpErrorKey("Selected currency is not available."),
+    ).toBe("errors.currencyUnavailable");
+    expect(
       mapSignUpErrorKey(
         "An account with this email already exists. Please sign in or track your existing request.",
       ),
@@ -148,7 +154,7 @@ describe("mapSignUpErrorKey & mapSignUpFieldErrorKey", () => {
     );
   });
 
-  it("maps all 18 default validation messages to validation.* keys", () => {
+  it("maps all default validation messages to validation.* keys", () => {
     for (const [key, message] of Object.entries(
       DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES,
     )) {
@@ -271,6 +277,8 @@ describe("localized Zod schema factories", () => {
       registrationNumber: "",
       clinicEmail: "bad-clinic",
       clinicPhone: "invalid",
+      countryId: "bad",
+      currencyId: "bad",
       specialtyId: "bad",
       planId: "bad",
     });
@@ -310,6 +318,12 @@ describe("localized Zod schema factories", () => {
       expect(messagesByField.get("clinicPhone")).toContain(
         DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES.clinicPhoneInvalid,
       );
+      expect(messagesByField.get("countryId")).toContain(
+        DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES.countryRequired,
+      );
+      expect(messagesByField.get("currencyId")).toContain(
+        DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES.currencyRequired,
+      );
       expect(messagesByField.get("specialtyId")).toContain(
         DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES.specialtyRequired,
       );
@@ -332,6 +346,8 @@ describe("localized Zod schema factories", () => {
       registrationNumber: "",
       clinicEmail: "bad",
       clinicPhone: "123",
+      countryId: "bad",
+      currencyId: "bad",
       specialtyId: "bad",
       planId: "bad",
     });
@@ -364,6 +380,12 @@ describe("localized Zod schema factories", () => {
       );
       expect(messagesByField.get("clinicPhone")).toContain(
         arValidation.clinicPhoneInvalid,
+      );
+      expect(messagesByField.get("countryId")).toContain(
+        arValidation.countryRequired,
+      );
+      expect(messagesByField.get("currencyId")).toContain(
+        arValidation.currencyRequired,
       );
       expect(messagesByField.get("specialtyId")).toContain(
         arValidation.specialtyRequired,

@@ -30,7 +30,11 @@ interface CoreTenantSeedRow {
   readonly owner_user_id: string;
   readonly contact_email: string | null;
   readonly contact_phone: string | null;
-  readonly country: string | null;
+  readonly country_id: string | null;
+  readonly country_iso2: string | null;
+  readonly country_name: string | null;
+  readonly country_default_timezone: string | null;
+  readonly tenant_currency_code: string | null;
   readonly address: string | null;
   readonly business_info: unknown;
   readonly owner_auth_user_id: string;
@@ -132,7 +136,11 @@ export async function initializeTenantOperationalData(
             t."owner_user_id",
             t."contact_email",
             t."contact_phone",
-            t."country",
+            t."country_id",
+            co."iso2" AS country_iso2,
+            co."name" AS country_name,
+            co."default_timezone" AS country_default_timezone,
+            cur."code" AS tenant_currency_code,
             t."address",
             t."business_info",
             u."auth_user_id" AS owner_auth_user_id,
@@ -153,6 +161,8 @@ export async function initializeTenantOperationalData(
             sp."allowed_modules" AS plan_allowed_modules
        FROM clinic_core."tenants" t
        JOIN clinic_core."users" u ON u."id" = t."owner_user_id"
+  LEFT JOIN clinic_core."countries" co ON co."id" = t."country_id"
+  LEFT JOIN clinic_core."currencies" cur ON cur."id" = t."default_currency_id"
   LEFT JOIN clinic_core."tenant_registrations" reg ON reg."tenant_id" = t."id"
   LEFT JOIN clinic_core."tenant_subscriptions" sub ON sub."tenant_id" = t."id"
   LEFT JOIN clinic_core."subscription_plans" sp ON sp."id" = sub."plan_id"
@@ -180,8 +190,14 @@ export async function initializeTenantOperationalData(
   );
   const infoRecord = asJsonRecord(row.business_info);
   const currency =
-    row.subscription_currency || row.plan_currency || "USD";
-  const timezone = readOptionalString(infoRecord, "timezone") ?? "UTC";
+    row.tenant_currency_code ||
+    row.subscription_currency ||
+    row.plan_currency ||
+    "USD";
+  const timezone =
+    readOptionalString(infoRecord, "timezone") ??
+    row.country_default_timezone ??
+    "UTC";
   const locale = readOptionalString(infoRecord, "locale") ?? "en";
 
   const primaryClinicName = row.clinic_name || row.tenant_name;
@@ -450,7 +466,9 @@ export async function initializeTenantOperationalData(
       name: primaryClinicName,
       email: row.contact_email ?? row.owner_email,
       phone: row.contact_phone ?? row.owner_phone,
-      country: row.country,
+      country_id: row.country_id,
+      country_iso2: row.country_iso2,
+      country_name: row.country_name,
       address: row.address,
       registration_number: row.registration_number,
     };

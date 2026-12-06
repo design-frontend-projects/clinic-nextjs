@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { cn } from "@/lib/utils";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   cancelBooking,
   getBookingById,
@@ -158,6 +159,7 @@ export function BookingDetailSheet({
   const tStatus = useTranslations("enums.status");
   const tCat = useTranslations("admin.billing.categories");
   const locale = useLocale();
+  const { formatMoney } = useTenantCurrency();
   const dateLocale = locale === "ar" ? arLocale : undefined;
   const queryClient = useQueryClient();
 
@@ -583,7 +585,7 @@ export function BookingDetailSheet({
                                 dir="ltr"
                                 className="font-mono text-xs tabular-nums"
                               >
-                                ${booking.catalogItem.price.toFixed(2)}
+                                {formatMoney(booking.catalogItem.price)}
                               </Badge>
                             </div>
                           </div>

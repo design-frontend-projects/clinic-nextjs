@@ -12,6 +12,7 @@ import {
   getBillingCatalogItems,
   getInsuranceDeductionPreview,
 } from "@/app/actions/billing";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   BILLING_ITEM_CATEGORIES,
   type BillingCatalogItemRow,
@@ -99,6 +100,7 @@ export function CreateInvoiceDialog({
 }: CreateInvoiceDialogProps) {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
+  const { formatMoney } = useTenantCurrency();
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
 
@@ -262,8 +264,8 @@ export function CreateInvoiceDialog({
       toast.success(
         result.deduction > 0
           ? t("dialog.invoiceCreatedWithInsurance", {
-              deduction: result.deduction.toFixed(2),
-              net: result.net.toFixed(2),
+              deduction: formatMoney(result.deduction),
+              net: formatMoney(result.net),
             })
           : t("dialog.invoiceCreated"),
       );
@@ -385,8 +387,8 @@ export function CreateInvoiceDialog({
                                   : `${catItem.name_en} (${catItem.name_ar})`;
                               return (
                                 <SelectItem key={catItem.id} value={catItem.id}>
-                                  {displayName} — $
-                                  {Number(catItem.price).toFixed(2)} [
+                                  {displayName} —{" "}
+                                  {formatMoney(Number(catItem.price))} [
                                   {t(`categories.${catItem.category}`)}]
                                 </SelectItem>
                               );
@@ -458,7 +460,7 @@ export function CreateInvoiceDialog({
                           variant="outline"
                           className="min-w-[72px] justify-center font-mono text-xs"
                         >
-                          ${lineSubtotal.toFixed(2)}
+                          {formatMoney(lineSubtotal)}
                         </Badge>
                         <Button
                           variant="ghost"
@@ -509,7 +511,7 @@ export function CreateInvoiceDialog({
                 <p className="text-xs text-muted-foreground">
                   {preview.deduction_type === "fixed"
                     ? t("dialog.coversFixed", {
-                        amount: preview.deduction_value.toFixed(2),
+                        amount: formatMoney(preview.deduction_value),
                       })
                     : t("dialog.coversPercent", {
                         percent: preview.deduction_value,
@@ -526,7 +528,7 @@ export function CreateInvoiceDialog({
                         variant="secondary"
                         className="text-[11px] font-normal"
                       >
-                        {b.bucket}: −${b.deduction.toFixed(2)}
+                        {b.bucket}: −{formatMoney(b.deduction)}
                       </Badge>
                     ))}
                   </div>
@@ -543,19 +545,19 @@ export function CreateInvoiceDialog({
           <div className="space-y-1 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">{t("dialog.total")}</span>
-              <span className="font-medium">${gross.toFixed(2)}</span>
+              <span className="font-medium">{formatMoney(gross)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">
                 {t("dialog.insuranceDeduction")}
               </span>
               <span className="font-medium text-emerald-600">
-                −${deduction.toFixed(2)}
+                −{formatMoney(deduction)}
               </span>
             </div>
             <div className="flex justify-between text-base font-semibold">
               <span>{t("table.patientPays")}</span>
-              <span>${net.toFixed(2)}</span>
+              <span>{formatMoney(net)}</span>
             </div>
           </div>
         </div>

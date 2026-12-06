@@ -25,6 +25,7 @@ import {
   sendInvoiceWhatsApp,
 } from "@/app/actions/billing";
 import { fetchTenantInfoAction } from "@/app/actions/tenant";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   canEditInvoice,
   canMarkInvoiceAsPaid,
@@ -62,6 +63,7 @@ function insuranceTotal(invoice: InvoiceListRow): number {
 export function BillingManagementClient() {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
+  const { formatMoney } = useTenantCurrency();
   const [createOpen, setCreateOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] =
     useState<EditableInvoiceTarget | null>(null);
@@ -217,7 +219,7 @@ export function BillingManagementClient() {
       header: t("table.amount"),
       cell: ({ row }) => (
         <p className="font-semibold">
-          ${Number(row.original.total_amount || 0).toFixed(2)}
+          {formatMoney(Number(row.original.total_amount || 0))}
         </p>
       ),
     },
@@ -237,7 +239,7 @@ export function BillingManagementClient() {
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
             <div>
               <p className="text-sm font-medium text-emerald-600">
-                −${covered.toFixed(2)}
+                −{formatMoney(covered)}
               </p>
               {provider && (
                 <p className="text-xs text-muted-foreground">{provider}</p>
@@ -252,12 +254,13 @@ export function BillingManagementClient() {
       header: t("table.patientPays"),
       cell: ({ row }) => (
         <p className="font-semibold">
-          $
-          {Math.max(
-            0,
-            Number(row.original.total_amount || 0) -
-              insuranceTotal(row.original),
-          ).toFixed(2)}
+          {formatMoney(
+            Math.max(
+              0,
+              Number(row.original.total_amount || 0) -
+                insuranceTotal(row.original),
+            ),
+          )}
         </p>
       ),
     },
@@ -281,19 +284,19 @@ export function BillingManagementClient() {
         return (
           <div>
             <p className="text-sm">
-              ${totalPaid.toFixed(2)}{" "}
+              {formatMoney(totalPaid)}{" "}
               <span className="text-muted-foreground">
-                / ${netPayable.toFixed(2)}
+                / {formatMoney(netPayable)}
               </span>
             </p>
             {row.original.status === "paid" && diff >= 0.01 && (
               <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                {t("history.balanceDue", { amount: diff.toFixed(2) })}
+                {t("history.balanceDue", { amount: formatMoney(diff) })}
               </p>
             )}
             {row.original.status === "paid" && diff <= -0.01 && (
               <p className="text-[11px] font-medium text-sky-600 dark:text-sky-400">
-                {t("history.overpaid", { amount: Math.abs(diff).toFixed(2) })}
+                {t("history.overpaid", { amount: formatMoney(Math.abs(diff)) })}
               </p>
             )}
           </div>

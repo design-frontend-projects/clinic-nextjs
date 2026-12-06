@@ -9,10 +9,12 @@ import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { getStaffInvoices } from "@/app/actions/staff";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import type { StaffInvoiceRow } from "@/types/staff.types";
 
 export default function StaffBillingPage() {
   const t = useTranslations("pages.staff");
+  const { formatMoney } = useTenantCurrency();
 
   const { data: invoices = [], isLoading } = useQuery({
     queryKey: ["staff-invoices"],
@@ -35,7 +37,7 @@ export default function StaffBillingPage() {
       accessorKey: "amount",
       header: t("colAmount"),
       cell: ({ row }) => (
-        <span className="font-medium">${row.original.amount.toFixed(2)}</span>
+        <span className="font-medium">{formatMoney(row.original.amount)}</span>
       ),
     },
     {

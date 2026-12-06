@@ -65,6 +65,8 @@ const {
       users: { findUnique: vi.fn(), findFirst: vi.fn() },
       subscription_plans: { findFirst: vi.fn() },
       specialties: { findFirst: vi.fn(), findMany: vi.fn() },
+      countries: { findFirst: vi.fn() },
+      currencies: { findFirst: vi.fn() },
       tenant_registrations: { findFirst: vi.fn() },
       tenants: {
         findUnique: vi.fn(),
@@ -160,6 +162,8 @@ const SUB_ID = "55555555-5555-4555-8555-555555555555";
 const SPECIALTY_ID = "66666666-6666-4666-8666-666666666666";
 const CORE_USER_ID = "77777777-7777-4777-8777-777777777777";
 const ADMIN_CORE_ID = "88888888-8888-4888-8888-888888888888";
+const COUNTRY_ID = "99999999-9999-4999-8999-999999999999";
+const CURRENCY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 function makeProfileRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -290,6 +294,8 @@ describe("tenant request & app_owner approval actions", () => {
       registrationNumber: "REG-99",
       clinicEmail: "",
       clinicPhone: "",
+      countryId: COUNTRY_ID,
+      currencyId: CURRENCY_ID,
       specialtyId: SPECIALTY_ID,
       planId: PLAN_ID,
     };
@@ -306,6 +312,12 @@ describe("tenant request & app_owner approval actions", () => {
       });
       mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
+      });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
       });
 
       const res = await requestTenantAccountAction(validRequest);
@@ -334,12 +346,44 @@ describe("tenant request & app_owner approval actions", () => {
         id: PLAN_ID,
       });
       mockPrismaCore.specialties.findFirst.mockResolvedValueOnce(null);
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
+      });
 
       const res = await requestTenantAccountAction(validRequest);
       expect(res).toEqual({
         error: "Selected clinic specialty is not available.",
         fieldErrors: {
           specialtyId: "Selected clinic specialty is not available.",
+        },
+      });
+      expect(mockCreateUserWithPassword).not.toHaveBeenCalled();
+    });
+
+    it("rejects when selected country or currency is unavailable", async () => {
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
+      });
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
+        id: PLAN_ID,
+      });
+      mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
+        id: SPECIALTY_ID,
+      });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce(null);
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
+      });
+
+      const res = await requestTenantAccountAction(validRequest);
+      expect(res).toEqual({
+        error: "Selected country is not available.",
+        fieldErrors: {
+          countryId: "Selected country is not available.",
         },
       });
       expect(mockCreateUserWithPassword).not.toHaveBeenCalled();
@@ -355,6 +399,12 @@ describe("tenant request & app_owner approval actions", () => {
       });
       mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
+      });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
       });
       mockCreateUserWithPassword.mockRejectedValueOnce(new Error("{}"));
 
@@ -374,6 +424,12 @@ describe("tenant request & app_owner approval actions", () => {
       });
       mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
+      });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
       });
       mockCreateUserWithPassword.mockResolvedValueOnce({
         user: { id: AUTH_USER_ID },
@@ -433,6 +489,12 @@ describe("tenant request & app_owner approval actions", () => {
       });
       mockPrismaCore.specialties.findFirst.mockResolvedValueOnce({
         id: SPECIALTY_ID,
+      });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
       });
       mockCreateUserWithPassword.mockResolvedValueOnce({
         user: { id: "auth-orphan" },
@@ -533,6 +595,12 @@ describe("tenant request & app_owner approval actions", () => {
       mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
         id: PLAN_ID,
       });
+      mockPrismaCore.countries.findFirst.mockResolvedValueOnce({
+        id: COUNTRY_ID,
+      });
+      mockPrismaCore.currencies.findFirst.mockResolvedValueOnce({
+        id: CURRENCY_ID,
+      });
       mockCreateUserAccount.mockResolvedValueOnce({
         user: { id: AUTH_USER_ID },
         tempPassword: "TempPass!23",
@@ -566,6 +634,8 @@ describe("tenant request & app_owner approval actions", () => {
           registration_number: "",
           email: "",
           phone: "",
+          country_id: COUNTRY_ID,
+          currency_id: CURRENCY_ID,
         },
         plan_id: PLAN_ID,
         branch: { name: "Main Branch", address: "", phone: "" },
@@ -596,6 +666,8 @@ describe("tenant request & app_owner approval actions", () => {
           authUserId: AUTH_USER_ID,
           ownerEmail: "sara@clinic.com",
           clinicName: "Al Noor Clinic",
+          countryId: COUNTRY_ID,
+          currencyId: CURRENCY_ID,
           planId: PLAN_ID,
           branchName: "Main Branch",
         }),

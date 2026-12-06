@@ -25,6 +25,8 @@ export const createTenantSchema = z.object({
       .optional()
       .or(z.literal("")),
     phone: optionalPhoneSchema(),
+    country_id: z.string().uuid("Select a country"),
+    currency_id: z.string().uuid("Select a currency"),
     specialty_id: z.string().uuid().optional().or(z.literal("")),
   }),
   plan_id: z.string().uuid("Select a subscription plan"),

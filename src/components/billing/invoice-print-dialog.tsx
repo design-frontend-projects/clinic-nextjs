@@ -12,6 +12,7 @@ import {
   sendInvoiceEmail,
   sendInvoiceWhatsApp,
 } from "@/app/actions/billing";
+import { formatTenantCurrency } from "@/lib/currency";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -216,10 +217,18 @@ export function InvoicePrintDialog({
                         {item.quantity}
                       </td>
                       <td className="px-3 py-2.5 text-right rtl:text-left">
-                        ${item.unit_price.toFixed(2)}
+                        {formatTenantCurrency(
+                          item.unit_price,
+                          details.currency,
+                          locale,
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right font-medium rtl:text-left">
-                        ${item.total_price.toFixed(2)}
+                        {formatTenantCurrency(
+                          item.total_price,
+                          details.currency,
+                          locale,
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -235,7 +244,11 @@ export function InvoicePrintDialog({
                     {t("dialog.total")}
                   </span>
                   <span className="font-medium">
-                    ${details.total_amount.toFixed(2)}
+                    {formatTenantCurrency(
+                      details.total_amount,
+                      details.currency,
+                      locale,
+                    )}
                   </span>
                 </div>
                 {details.insurance_deduction > 0 && (
@@ -247,14 +260,25 @@ export function InvoicePrintDialog({
                         : ""}
                     </span>
                     <span className="font-medium">
-                      −${details.insurance_deduction.toFixed(2)}
+                      −
+                      {formatTenantCurrency(
+                        details.insurance_deduction,
+                        details.currency,
+                        locale,
+                      )}
                     </span>
                   </div>
                 )}
                 <Separator />
                 <div className="flex justify-between text-base font-bold">
                   <span>{t("table.patientPays")}</span>
-                  <span>${details.net_amount.toFixed(2)}</span>
+                  <span>
+                    {formatTenantCurrency(
+                      details.net_amount,
+                      details.currency,
+                      locale,
+                    )}
+                  </span>
                 </div>
               </div>
             </div>

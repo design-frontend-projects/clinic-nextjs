@@ -39,6 +39,8 @@ export const DEFAULT_TENANT_REQUEST_VALIDATION_MESSAGES = {
   clinicEmailInvalid: "Please enter a valid clinic email",
   clinicEmailMax: "Clinic email must be 254 characters or fewer",
   clinicPhoneInvalid: "Please enter a valid clinic phone number",
+  countryRequired: "Please select a country",
+  currencyRequired: "Please select a currency",
   specialtyRequired: "Please select a clinic specialty",
   planRequired: "Please select a subscription plan",
 } as const;
@@ -98,6 +100,8 @@ export function createTenantRequestSchema(
         .optional()
         .or(z.literal("")),
       clinicPhone: optionalPhoneSchema(m.clinicPhoneInvalid),
+      countryId: z.string().uuid(m.countryRequired),
+      currencyId: z.string().uuid(m.currencyRequired),
       specialtyId: z.string().uuid(m.specialtyRequired),
       planId: z.string().uuid(m.planRequired),
     })

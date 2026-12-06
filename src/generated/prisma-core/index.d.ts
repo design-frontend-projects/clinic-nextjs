@@ -4938,6 +4938,7 @@ export namespace Prisma {
   export type CurrenciesCountOutputType = {
     countries: number
     tenants_default: number
+    tenant_registrations: number
     subscription_plans: number
     tenant_subscriptions: number
     billing_invoices: number
@@ -4949,6 +4950,7 @@ export namespace Prisma {
   export type CurrenciesCountOutputTypeSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     countries?: boolean | CurrenciesCountOutputTypeCountCountriesArgs
     tenants_default?: boolean | CurrenciesCountOutputTypeCountTenants_defaultArgs
+    tenant_registrations?: boolean | CurrenciesCountOutputTypeCountTenant_registrationsArgs
     subscription_plans?: boolean | CurrenciesCountOutputTypeCountSubscription_plansArgs
     tenant_subscriptions?: boolean | CurrenciesCountOutputTypeCountTenant_subscriptionsArgs
     billing_invoices?: boolean | CurrenciesCountOutputTypeCountBilling_invoicesArgs
@@ -4980,6 +4982,13 @@ export namespace Prisma {
    */
   export type CurrenciesCountOutputTypeCountTenants_defaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     where?: tenantsWhereInput
+  }
+
+  /**
+   * CurrenciesCountOutputType without action
+   */
+  export type CurrenciesCountOutputTypeCountTenant_registrationsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: tenant_registrationsWhereInput
   }
 
   /**
@@ -16810,7 +16819,6 @@ export namespace Prisma {
     schema_version: string | null
     contact_email: string | null
     contact_phone: string | null
-    country: string | null
     country_id: string | null
     city_id: string | null
     default_currency_id: string | null
@@ -16840,7 +16848,6 @@ export namespace Prisma {
     schema_version: string | null
     contact_email: string | null
     contact_phone: string | null
-    country: string | null
     country_id: string | null
     city_id: string | null
     default_currency_id: string | null
@@ -16870,7 +16877,6 @@ export namespace Prisma {
     schema_version: number
     contact_email: number
     contact_phone: number
-    country: number
     country_id: number
     city_id: number
     default_currency_id: number
@@ -16903,7 +16909,6 @@ export namespace Prisma {
     schema_version?: true
     contact_email?: true
     contact_phone?: true
-    country?: true
     country_id?: true
     city_id?: true
     default_currency_id?: true
@@ -16933,7 +16938,6 @@ export namespace Prisma {
     schema_version?: true
     contact_email?: true
     contact_phone?: true
-    country?: true
     country_id?: true
     city_id?: true
     default_currency_id?: true
@@ -16963,7 +16967,6 @@ export namespace Prisma {
     schema_version?: true
     contact_email?: true
     contact_phone?: true
-    country?: true
     country_id?: true
     city_id?: true
     default_currency_id?: true
@@ -17067,10 +17070,9 @@ export namespace Prisma {
     schema_version: string | null
     contact_email: string | null
     contact_phone: string | null
-    country: string | null
-    country_id: string | null
+    country_id: string
     city_id: string | null
-    default_currency_id: string | null
+    default_currency_id: string
     address: string | null
     business_info: JsonValue | null
     suspension_reason: string | null
@@ -17115,7 +17117,6 @@ export namespace Prisma {
     schema_version?: boolean
     contact_email?: boolean
     contact_phone?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
     default_currency_id?: boolean
@@ -17130,9 +17131,9 @@ export namespace Prisma {
     created_by?: boolean
     updated_at?: boolean
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
     registration?: boolean | tenants$registrationArgs<ExtArgs>
     memberships?: boolean | tenants$membershipsArgs<ExtArgs>
     onboarding_history?: boolean | tenants$onboarding_historyArgs<ExtArgs>
@@ -17165,7 +17166,6 @@ export namespace Prisma {
     schema_version?: boolean
     contact_email?: boolean
     contact_phone?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
     default_currency_id?: boolean
@@ -17180,9 +17180,9 @@ export namespace Prisma {
     created_by?: boolean
     updated_at?: boolean
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["tenants"]>
 
   export type tenantsSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
@@ -17200,7 +17200,6 @@ export namespace Prisma {
     schema_version?: boolean
     contact_email?: boolean
     contact_phone?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
     default_currency_id?: boolean
@@ -17215,9 +17214,9 @@ export namespace Prisma {
     created_by?: boolean
     updated_at?: boolean
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["tenants"]>
 
   export type tenantsSelectScalar = {
@@ -17235,7 +17234,6 @@ export namespace Prisma {
     schema_version?: boolean
     contact_email?: boolean
     contact_phone?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
     default_currency_id?: boolean
@@ -17251,12 +17249,12 @@ export namespace Prisma {
     updated_at?: boolean
   }
 
-  export type tenantsOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "tenant_code" | "slug" | "custom_domain" | "tenant_name" | "owner_user_id" | "schema_name" | "status" | "approval_status" | "provisioning_status" | "subscription_status" | "schema_version" | "contact_email" | "contact_phone" | "country" | "country_id" | "city_id" | "default_currency_id" | "address" | "business_info" | "suspension_reason" | "created_at" | "approved_at" | "provisioned_at" | "activated_at" | "suspended_at" | "created_by" | "updated_at", ExtArgs["result"]["tenants"]>
+  export type tenantsOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "tenant_code" | "slug" | "custom_domain" | "tenant_name" | "owner_user_id" | "schema_name" | "status" | "approval_status" | "provisioning_status" | "subscription_status" | "schema_version" | "contact_email" | "contact_phone" | "country_id" | "city_id" | "default_currency_id" | "address" | "business_info" | "suspension_reason" | "created_at" | "approved_at" | "provisioned_at" | "activated_at" | "suspended_at" | "created_by" | "updated_at", ExtArgs["result"]["tenants"]>
   export type tenantsInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
     registration?: boolean | tenants$registrationArgs<ExtArgs>
     memberships?: boolean | tenants$membershipsArgs<ExtArgs>
     onboarding_history?: boolean | tenants$onboarding_historyArgs<ExtArgs>
@@ -17275,24 +17273,24 @@ export namespace Prisma {
   }
   export type tenantsIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }
   export type tenantsIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     owner?: boolean | usersDefaultArgs<ExtArgs>
-    country_ref?: boolean | tenants$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenants$city_refArgs<ExtArgs>
-    default_currency?: boolean | tenants$default_currencyArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }
 
   export type $tenantsPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     name: "tenants"
     objects: {
       owner: Prisma.$usersPayload<ExtArgs>
-      country_ref: Prisma.$countriesPayload<ExtArgs> | null
+      country_ref: Prisma.$countriesPayload<ExtArgs>
       city_ref: Prisma.$citiesPayload<ExtArgs> | null
-      default_currency: Prisma.$currenciesPayload<ExtArgs> | null
+      default_currency: Prisma.$currenciesPayload<ExtArgs>
       registration: Prisma.$tenant_registrationsPayload<ExtArgs> | null
       memberships: Prisma.$tenant_membershipsPayload<ExtArgs>[]
       onboarding_history: Prisma.$tenant_onboarding_historyPayload<ExtArgs>[]
@@ -17323,10 +17321,9 @@ export namespace Prisma {
       schema_version: string | null
       contact_email: string | null
       contact_phone: string | null
-      country: string | null
-      country_id: string | null
+      country_id: string
       city_id: string | null
-      default_currency_id: string | null
+      default_currency_id: string
       address: string | null
       business_info: Prisma.JsonValue | null
       suspension_reason: string | null
@@ -17732,9 +17729,9 @@ export namespace Prisma {
   export interface Prisma__tenantsClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
     readonly [Symbol.toStringTag]: "PrismaPromise"
     owner<T extends usersDefaultArgs<ExtArgs> = {}>(args?: Subset<T, usersDefaultArgs<ExtArgs>>): Prisma__usersClient<$Result.GetResult<Prisma.$usersPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
-    country_ref<T extends tenants$country_refArgs<ExtArgs> = {}>(args?: Subset<T, tenants$country_refArgs<ExtArgs>>): Prisma__countriesClient<$Result.GetResult<Prisma.$countriesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+    country_ref<T extends countriesDefaultArgs<ExtArgs> = {}>(args?: Subset<T, countriesDefaultArgs<ExtArgs>>): Prisma__countriesClient<$Result.GetResult<Prisma.$countriesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     city_ref<T extends tenants$city_refArgs<ExtArgs> = {}>(args?: Subset<T, tenants$city_refArgs<ExtArgs>>): Prisma__citiesClient<$Result.GetResult<Prisma.$citiesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
-    default_currency<T extends tenants$default_currencyArgs<ExtArgs> = {}>(args?: Subset<T, tenants$default_currencyArgs<ExtArgs>>): Prisma__currenciesClient<$Result.GetResult<Prisma.$currenciesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+    default_currency<T extends currenciesDefaultArgs<ExtArgs> = {}>(args?: Subset<T, currenciesDefaultArgs<ExtArgs>>): Prisma__currenciesClient<$Result.GetResult<Prisma.$currenciesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     registration<T extends tenants$registrationArgs<ExtArgs> = {}>(args?: Subset<T, tenants$registrationArgs<ExtArgs>>): Prisma__tenant_registrationsClient<$Result.GetResult<Prisma.$tenant_registrationsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
     memberships<T extends tenants$membershipsArgs<ExtArgs> = {}>(args?: Subset<T, tenants$membershipsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$tenant_membershipsPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     onboarding_history<T extends tenants$onboarding_historyArgs<ExtArgs> = {}>(args?: Subset<T, tenants$onboarding_historyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$tenant_onboarding_historyPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -17792,7 +17789,6 @@ export namespace Prisma {
     readonly schema_version: FieldRef<"tenants", 'String'>
     readonly contact_email: FieldRef<"tenants", 'String'>
     readonly contact_phone: FieldRef<"tenants", 'String'>
-    readonly country: FieldRef<"tenants", 'String'>
     readonly country_id: FieldRef<"tenants", 'String'>
     readonly city_id: FieldRef<"tenants", 'String'>
     readonly default_currency_id: FieldRef<"tenants", 'String'>
@@ -18202,25 +18198,6 @@ export namespace Prisma {
   }
 
   /**
-   * tenants.country_ref
-   */
-  export type tenants$country_refArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
-    /**
-     * Select specific fields to fetch from the countries
-     */
-    select?: countriesSelect<ExtArgs> | null
-    /**
-     * Omit specific fields from the countries
-     */
-    omit?: countriesOmit<ExtArgs> | null
-    /**
-     * Choose, which related nodes to fetch as well
-     */
-    include?: countriesInclude<ExtArgs> | null
-    where?: countriesWhereInput
-  }
-
-  /**
    * tenants.city_ref
    */
   export type tenants$city_refArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
@@ -18237,25 +18214,6 @@ export namespace Prisma {
      */
     include?: citiesInclude<ExtArgs> | null
     where?: citiesWhereInput
-  }
-
-  /**
-   * tenants.default_currency
-   */
-  export type tenants$default_currencyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
-    /**
-     * Select specific fields to fetch from the currencies
-     */
-    select?: currenciesSelect<ExtArgs> | null
-    /**
-     * Omit specific fields from the currencies
-     */
-    omit?: currenciesOmit<ExtArgs> | null
-    /**
-     * Choose, which related nodes to fetch as well
-     */
-    include?: currenciesInclude<ExtArgs> | null
-    where?: currenciesWhereInput
   }
 
   /**
@@ -18625,9 +18583,9 @@ export namespace Prisma {
     applicant_phone: string | null
     clinic_name: string | null
     registration_number: string | null
-    country: string | null
     country_id: string | null
     city_id: string | null
+    default_currency_id: string | null
     address: string | null
     additional_info_request: string | null
     applicant_response: string | null
@@ -18650,9 +18608,9 @@ export namespace Prisma {
     applicant_phone: string | null
     clinic_name: string | null
     registration_number: string | null
-    country: string | null
     country_id: string | null
     city_id: string | null
+    default_currency_id: string | null
     address: string | null
     additional_info_request: string | null
     applicant_response: string | null
@@ -18675,9 +18633,9 @@ export namespace Prisma {
     applicant_phone: number
     clinic_name: number
     registration_number: number
-    country: number
     country_id: number
     city_id: number
+    default_currency_id: number
     address: number
     business_info: number
     additional_info_request: number
@@ -18703,9 +18661,9 @@ export namespace Prisma {
     applicant_phone?: true
     clinic_name?: true
     registration_number?: true
-    country?: true
     country_id?: true
     city_id?: true
+    default_currency_id?: true
     address?: true
     additional_info_request?: true
     applicant_response?: true
@@ -18728,9 +18686,9 @@ export namespace Prisma {
     applicant_phone?: true
     clinic_name?: true
     registration_number?: true
-    country?: true
     country_id?: true
     city_id?: true
+    default_currency_id?: true
     address?: true
     additional_info_request?: true
     applicant_response?: true
@@ -18753,9 +18711,9 @@ export namespace Prisma {
     applicant_phone?: true
     clinic_name?: true
     registration_number?: true
-    country?: true
     country_id?: true
     city_id?: true
+    default_currency_id?: true
     address?: true
     business_info?: true
     additional_info_request?: true
@@ -18852,9 +18810,9 @@ export namespace Prisma {
     applicant_phone: string | null
     clinic_name: string
     registration_number: string | null
-    country: string | null
-    country_id: string | null
+    country_id: string
     city_id: string | null
+    default_currency_id: string
     address: string | null
     business_info: JsonValue | null
     additional_info_request: string | null
@@ -18895,9 +18853,9 @@ export namespace Prisma {
     applicant_phone?: boolean
     clinic_name?: boolean
     registration_number?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
+    default_currency_id?: boolean
     address?: boolean
     business_info?: boolean
     additional_info_request?: boolean
@@ -18910,8 +18868,9 @@ export namespace Prisma {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["tenant_registrations"]>
 
   export type tenant_registrationsSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
@@ -18926,9 +18885,9 @@ export namespace Prisma {
     applicant_phone?: boolean
     clinic_name?: boolean
     registration_number?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
+    default_currency_id?: boolean
     address?: boolean
     business_info?: boolean
     additional_info_request?: boolean
@@ -18941,8 +18900,9 @@ export namespace Prisma {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["tenant_registrations"]>
 
   export type tenant_registrationsSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
@@ -18957,9 +18917,9 @@ export namespace Prisma {
     applicant_phone?: boolean
     clinic_name?: boolean
     registration_number?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
+    default_currency_id?: boolean
     address?: boolean
     business_info?: boolean
     additional_info_request?: boolean
@@ -18972,8 +18932,9 @@ export namespace Prisma {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["tenant_registrations"]>
 
   export type tenant_registrationsSelectScalar = {
@@ -18988,9 +18949,9 @@ export namespace Prisma {
     applicant_phone?: boolean
     clinic_name?: boolean
     registration_number?: boolean
-    country?: boolean
     country_id?: boolean
     city_id?: boolean
+    default_currency_id?: boolean
     address?: boolean
     business_info?: boolean
     additional_info_request?: boolean
@@ -19002,27 +18963,30 @@ export namespace Prisma {
     updated_at?: boolean
   }
 
-  export type tenant_registrationsOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "tenant_id" | "request_ref" | "schema_name" | "requested_plan_id" | "specialty_id" | "applicant_name" | "applicant_email" | "applicant_phone" | "clinic_name" | "registration_number" | "country" | "country_id" | "city_id" | "address" | "business_info" | "additional_info_request" | "applicant_response" | "reviewed_by" | "reviewed_at" | "rejection_reason" | "created_at" | "updated_at", ExtArgs["result"]["tenant_registrations"]>
+  export type tenant_registrationsOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "tenant_id" | "request_ref" | "schema_name" | "requested_plan_id" | "specialty_id" | "applicant_name" | "applicant_email" | "applicant_phone" | "clinic_name" | "registration_number" | "country_id" | "city_id" | "default_currency_id" | "address" | "business_info" | "additional_info_request" | "applicant_response" | "reviewed_by" | "reviewed_at" | "rejection_reason" | "created_at" | "updated_at", ExtArgs["result"]["tenant_registrations"]>
   export type tenant_registrationsInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }
   export type tenant_registrationsIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }
   export type tenant_registrationsIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     tenant?: boolean | tenantsDefaultArgs<ExtArgs>
     requested_plan?: boolean | subscription_plansDefaultArgs<ExtArgs>
     reviewer?: boolean | tenant_registrations$reviewerArgs<ExtArgs>
-    country_ref?: boolean | tenant_registrations$country_refArgs<ExtArgs>
+    country_ref?: boolean | countriesDefaultArgs<ExtArgs>
     city_ref?: boolean | tenant_registrations$city_refArgs<ExtArgs>
+    default_currency?: boolean | currenciesDefaultArgs<ExtArgs>
   }
 
   export type $tenant_registrationsPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
@@ -19031,8 +18995,9 @@ export namespace Prisma {
       tenant: Prisma.$tenantsPayload<ExtArgs>
       requested_plan: Prisma.$subscription_plansPayload<ExtArgs>
       reviewer: Prisma.$usersPayload<ExtArgs> | null
-      country_ref: Prisma.$countriesPayload<ExtArgs> | null
+      country_ref: Prisma.$countriesPayload<ExtArgs>
       city_ref: Prisma.$citiesPayload<ExtArgs> | null
+      default_currency: Prisma.$currenciesPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
       id: string
@@ -19046,9 +19011,9 @@ export namespace Prisma {
       applicant_phone: string | null
       clinic_name: string
       registration_number: string | null
-      country: string | null
-      country_id: string | null
+      country_id: string
       city_id: string | null
+      default_currency_id: string
       address: string | null
       business_info: Prisma.JsonValue | null
       additional_info_request: string | null
@@ -19455,8 +19420,9 @@ export namespace Prisma {
     tenant<T extends tenantsDefaultArgs<ExtArgs> = {}>(args?: Subset<T, tenantsDefaultArgs<ExtArgs>>): Prisma__tenantsClient<$Result.GetResult<Prisma.$tenantsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     requested_plan<T extends subscription_plansDefaultArgs<ExtArgs> = {}>(args?: Subset<T, subscription_plansDefaultArgs<ExtArgs>>): Prisma__subscription_plansClient<$Result.GetResult<Prisma.$subscription_plansPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     reviewer<T extends tenant_registrations$reviewerArgs<ExtArgs> = {}>(args?: Subset<T, tenant_registrations$reviewerArgs<ExtArgs>>): Prisma__usersClient<$Result.GetResult<Prisma.$usersPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
-    country_ref<T extends tenant_registrations$country_refArgs<ExtArgs> = {}>(args?: Subset<T, tenant_registrations$country_refArgs<ExtArgs>>): Prisma__countriesClient<$Result.GetResult<Prisma.$countriesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+    country_ref<T extends countriesDefaultArgs<ExtArgs> = {}>(args?: Subset<T, countriesDefaultArgs<ExtArgs>>): Prisma__countriesClient<$Result.GetResult<Prisma.$countriesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     city_ref<T extends tenant_registrations$city_refArgs<ExtArgs> = {}>(args?: Subset<T, tenant_registrations$city_refArgs<ExtArgs>>): Prisma__citiesClient<$Result.GetResult<Prisma.$citiesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+    default_currency<T extends currenciesDefaultArgs<ExtArgs> = {}>(args?: Subset<T, currenciesDefaultArgs<ExtArgs>>): Prisma__currenciesClient<$Result.GetResult<Prisma.$currenciesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
     /**
      * Attaches callbacks for the resolution and/or rejection of the Promise.
      * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -19497,9 +19463,9 @@ export namespace Prisma {
     readonly applicant_phone: FieldRef<"tenant_registrations", 'String'>
     readonly clinic_name: FieldRef<"tenant_registrations", 'String'>
     readonly registration_number: FieldRef<"tenant_registrations", 'String'>
-    readonly country: FieldRef<"tenant_registrations", 'String'>
     readonly country_id: FieldRef<"tenant_registrations", 'String'>
     readonly city_id: FieldRef<"tenant_registrations", 'String'>
+    readonly default_currency_id: FieldRef<"tenant_registrations", 'String'>
     readonly address: FieldRef<"tenant_registrations", 'String'>
     readonly business_info: FieldRef<"tenant_registrations", 'Json'>
     readonly additional_info_request: FieldRef<"tenant_registrations", 'String'>
@@ -19921,25 +19887,6 @@ export namespace Prisma {
      */
     include?: usersInclude<ExtArgs> | null
     where?: usersWhereInput
-  }
-
-  /**
-   * tenant_registrations.country_ref
-   */
-  export type tenant_registrations$country_refArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
-    /**
-     * Select specific fields to fetch from the countries
-     */
-    select?: countriesSelect<ExtArgs> | null
-    /**
-     * Omit specific fields from the countries
-     */
-    omit?: countriesOmit<ExtArgs> | null
-    /**
-     * Choose, which related nodes to fetch as well
-     */
-    include?: countriesInclude<ExtArgs> | null
-    where?: countriesWhereInput
   }
 
   /**
@@ -43296,6 +43243,7 @@ export namespace Prisma {
     updated_by?: boolean
     countries?: boolean | currencies$countriesArgs<ExtArgs>
     tenants_default?: boolean | currencies$tenants_defaultArgs<ExtArgs>
+    tenant_registrations?: boolean | currencies$tenant_registrationsArgs<ExtArgs>
     subscription_plans?: boolean | currencies$subscription_plansArgs<ExtArgs>
     tenant_subscriptions?: boolean | currencies$tenant_subscriptionsArgs<ExtArgs>
     billing_invoices?: boolean | currencies$billing_invoicesArgs<ExtArgs>
@@ -43375,6 +43323,7 @@ export namespace Prisma {
   export type currenciesInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     countries?: boolean | currencies$countriesArgs<ExtArgs>
     tenants_default?: boolean | currencies$tenants_defaultArgs<ExtArgs>
+    tenant_registrations?: boolean | currencies$tenant_registrationsArgs<ExtArgs>
     subscription_plans?: boolean | currencies$subscription_plansArgs<ExtArgs>
     tenant_subscriptions?: boolean | currencies$tenant_subscriptionsArgs<ExtArgs>
     billing_invoices?: boolean | currencies$billing_invoicesArgs<ExtArgs>
@@ -43391,6 +43340,7 @@ export namespace Prisma {
     objects: {
       countries: Prisma.$countriesPayload<ExtArgs>[]
       tenants_default: Prisma.$tenantsPayload<ExtArgs>[]
+      tenant_registrations: Prisma.$tenant_registrationsPayload<ExtArgs>[]
       subscription_plans: Prisma.$subscription_plansPayload<ExtArgs>[]
       tenant_subscriptions: Prisma.$tenant_subscriptionsPayload<ExtArgs>[]
       billing_invoices: Prisma.$billing_invoicesPayload<ExtArgs>[]
@@ -43814,6 +43764,7 @@ export namespace Prisma {
     readonly [Symbol.toStringTag]: "PrismaPromise"
     countries<T extends currencies$countriesArgs<ExtArgs> = {}>(args?: Subset<T, currencies$countriesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$countriesPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     tenants_default<T extends currencies$tenants_defaultArgs<ExtArgs> = {}>(args?: Subset<T, currencies$tenants_defaultArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$tenantsPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    tenant_registrations<T extends currencies$tenant_registrationsArgs<ExtArgs> = {}>(args?: Subset<T, currencies$tenant_registrationsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$tenant_registrationsPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     subscription_plans<T extends currencies$subscription_plansArgs<ExtArgs> = {}>(args?: Subset<T, currencies$subscription_plansArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$subscription_plansPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     tenant_subscriptions<T extends currencies$tenant_subscriptionsArgs<ExtArgs> = {}>(args?: Subset<T, currencies$tenant_subscriptionsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$tenant_subscriptionsPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     billing_invoices<T extends currencies$billing_invoicesArgs<ExtArgs> = {}>(args?: Subset<T, currencies$billing_invoicesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$billing_invoicesPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -44301,6 +44252,30 @@ export namespace Prisma {
     take?: number
     skip?: number
     distinct?: TenantsScalarFieldEnum | TenantsScalarFieldEnum[]
+  }
+
+  /**
+   * currencies.tenant_registrations
+   */
+  export type currencies$tenant_registrationsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the tenant_registrations
+     */
+    select?: tenant_registrationsSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the tenant_registrations
+     */
+    omit?: tenant_registrationsOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: tenant_registrationsInclude<ExtArgs> | null
+    where?: tenant_registrationsWhereInput
+    orderBy?: tenant_registrationsOrderByWithRelationInput | tenant_registrationsOrderByWithRelationInput[]
+    cursor?: tenant_registrationsWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: Tenant_registrationsScalarFieldEnum | Tenant_registrationsScalarFieldEnum[]
   }
 
   /**
@@ -48559,7 +48534,6 @@ export namespace Prisma {
     schema_version: 'schema_version',
     contact_email: 'contact_email',
     contact_phone: 'contact_phone',
-    country: 'country',
     country_id: 'country_id',
     city_id: 'city_id',
     default_currency_id: 'default_currency_id',
@@ -48590,9 +48564,9 @@ export namespace Prisma {
     applicant_phone: 'applicant_phone',
     clinic_name: 'clinic_name',
     registration_number: 'registration_number',
-    country: 'country',
     country_id: 'country_id',
     city_id: 'city_id',
+    default_currency_id: 'default_currency_id',
     address: 'address',
     business_info: 'business_info',
     additional_info_request: 'additional_info_request',
@@ -50364,10 +50338,9 @@ export namespace Prisma {
     schema_version?: StringNullableFilter<"tenants"> | string | null
     contact_email?: StringNullableFilter<"tenants"> | string | null
     contact_phone?: StringNullableFilter<"tenants"> | string | null
-    country?: StringNullableFilter<"tenants"> | string | null
-    country_id?: UuidNullableFilter<"tenants"> | string | null
+    country_id?: UuidFilter<"tenants"> | string
     city_id?: UuidNullableFilter<"tenants"> | string | null
-    default_currency_id?: UuidNullableFilter<"tenants"> | string | null
+    default_currency_id?: UuidFilter<"tenants"> | string
     address?: StringNullableFilter<"tenants"> | string | null
     business_info?: JsonNullableFilter<"tenants">
     suspension_reason?: StringNullableFilter<"tenants"> | string | null
@@ -50379,9 +50352,9 @@ export namespace Prisma {
     created_by?: UuidNullableFilter<"tenants"> | string | null
     updated_at?: DateTimeFilter<"tenants"> | Date | string
     owner?: XOR<UsersScalarRelationFilter, usersWhereInput>
-    country_ref?: XOR<CountriesNullableScalarRelationFilter, countriesWhereInput> | null
+    country_ref?: XOR<CountriesScalarRelationFilter, countriesWhereInput>
     city_ref?: XOR<CitiesNullableScalarRelationFilter, citiesWhereInput> | null
-    default_currency?: XOR<CurrenciesNullableScalarRelationFilter, currenciesWhereInput> | null
+    default_currency?: XOR<CurrenciesScalarRelationFilter, currenciesWhereInput>
     registration?: XOR<Tenant_registrationsNullableScalarRelationFilter, tenant_registrationsWhereInput> | null
     memberships?: Tenant_membershipsListRelationFilter
     onboarding_history?: Tenant_onboarding_historyListRelationFilter
@@ -50413,10 +50386,9 @@ export namespace Prisma {
     schema_version?: SortOrderInput | SortOrder
     contact_email?: SortOrderInput | SortOrder
     contact_phone?: SortOrderInput | SortOrder
-    country?: SortOrderInput | SortOrder
-    country_id?: SortOrderInput | SortOrder
+    country_id?: SortOrder
     city_id?: SortOrderInput | SortOrder
-    default_currency_id?: SortOrderInput | SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrderInput | SortOrder
     business_info?: SortOrderInput | SortOrder
     suspension_reason?: SortOrderInput | SortOrder
@@ -50465,10 +50437,9 @@ export namespace Prisma {
     schema_version?: StringNullableFilter<"tenants"> | string | null
     contact_email?: StringNullableFilter<"tenants"> | string | null
     contact_phone?: StringNullableFilter<"tenants"> | string | null
-    country?: StringNullableFilter<"tenants"> | string | null
-    country_id?: UuidNullableFilter<"tenants"> | string | null
+    country_id?: UuidFilter<"tenants"> | string
     city_id?: UuidNullableFilter<"tenants"> | string | null
-    default_currency_id?: UuidNullableFilter<"tenants"> | string | null
+    default_currency_id?: UuidFilter<"tenants"> | string
     address?: StringNullableFilter<"tenants"> | string | null
     business_info?: JsonNullableFilter<"tenants">
     suspension_reason?: StringNullableFilter<"tenants"> | string | null
@@ -50480,9 +50451,9 @@ export namespace Prisma {
     created_by?: UuidNullableFilter<"tenants"> | string | null
     updated_at?: DateTimeFilter<"tenants"> | Date | string
     owner?: XOR<UsersScalarRelationFilter, usersWhereInput>
-    country_ref?: XOR<CountriesNullableScalarRelationFilter, countriesWhereInput> | null
+    country_ref?: XOR<CountriesScalarRelationFilter, countriesWhereInput>
     city_ref?: XOR<CitiesNullableScalarRelationFilter, citiesWhereInput> | null
-    default_currency?: XOR<CurrenciesNullableScalarRelationFilter, currenciesWhereInput> | null
+    default_currency?: XOR<CurrenciesScalarRelationFilter, currenciesWhereInput>
     registration?: XOR<Tenant_registrationsNullableScalarRelationFilter, tenant_registrationsWhereInput> | null
     memberships?: Tenant_membershipsListRelationFilter
     onboarding_history?: Tenant_onboarding_historyListRelationFilter
@@ -50514,10 +50485,9 @@ export namespace Prisma {
     schema_version?: SortOrderInput | SortOrder
     contact_email?: SortOrderInput | SortOrder
     contact_phone?: SortOrderInput | SortOrder
-    country?: SortOrderInput | SortOrder
-    country_id?: SortOrderInput | SortOrder
+    country_id?: SortOrder
     city_id?: SortOrderInput | SortOrder
-    default_currency_id?: SortOrderInput | SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrderInput | SortOrder
     business_info?: SortOrderInput | SortOrder
     suspension_reason?: SortOrderInput | SortOrder
@@ -50551,10 +50521,9 @@ export namespace Prisma {
     schema_version?: StringNullableWithAggregatesFilter<"tenants"> | string | null
     contact_email?: StringNullableWithAggregatesFilter<"tenants"> | string | null
     contact_phone?: StringNullableWithAggregatesFilter<"tenants"> | string | null
-    country?: StringNullableWithAggregatesFilter<"tenants"> | string | null
-    country_id?: UuidNullableWithAggregatesFilter<"tenants"> | string | null
+    country_id?: UuidWithAggregatesFilter<"tenants"> | string
     city_id?: UuidNullableWithAggregatesFilter<"tenants"> | string | null
-    default_currency_id?: UuidNullableWithAggregatesFilter<"tenants"> | string | null
+    default_currency_id?: UuidWithAggregatesFilter<"tenants"> | string
     address?: StringNullableWithAggregatesFilter<"tenants"> | string | null
     business_info?: JsonNullableWithAggregatesFilter<"tenants">
     suspension_reason?: StringNullableWithAggregatesFilter<"tenants"> | string | null
@@ -50582,9 +50551,9 @@ export namespace Prisma {
     applicant_phone?: StringNullableFilter<"tenant_registrations"> | string | null
     clinic_name?: StringFilter<"tenant_registrations"> | string
     registration_number?: StringNullableFilter<"tenant_registrations"> | string | null
-    country?: StringNullableFilter<"tenant_registrations"> | string | null
-    country_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    country_id?: UuidFilter<"tenant_registrations"> | string
     city_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    default_currency_id?: UuidFilter<"tenant_registrations"> | string
     address?: StringNullableFilter<"tenant_registrations"> | string | null
     business_info?: JsonNullableFilter<"tenant_registrations">
     additional_info_request?: StringNullableFilter<"tenant_registrations"> | string | null
@@ -50597,8 +50566,9 @@ export namespace Prisma {
     tenant?: XOR<TenantsScalarRelationFilter, tenantsWhereInput>
     requested_plan?: XOR<Subscription_plansScalarRelationFilter, subscription_plansWhereInput>
     reviewer?: XOR<UsersNullableScalarRelationFilter, usersWhereInput> | null
-    country_ref?: XOR<CountriesNullableScalarRelationFilter, countriesWhereInput> | null
+    country_ref?: XOR<CountriesScalarRelationFilter, countriesWhereInput>
     city_ref?: XOR<CitiesNullableScalarRelationFilter, citiesWhereInput> | null
+    default_currency?: XOR<CurrenciesScalarRelationFilter, currenciesWhereInput>
   }
 
   export type tenant_registrationsOrderByWithRelationInput = {
@@ -50613,9 +50583,9 @@ export namespace Prisma {
     applicant_phone?: SortOrderInput | SortOrder
     clinic_name?: SortOrder
     registration_number?: SortOrderInput | SortOrder
-    country?: SortOrderInput | SortOrder
-    country_id?: SortOrderInput | SortOrder
+    country_id?: SortOrder
     city_id?: SortOrderInput | SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrderInput | SortOrder
     business_info?: SortOrderInput | SortOrder
     additional_info_request?: SortOrderInput | SortOrder
@@ -50630,6 +50600,7 @@ export namespace Prisma {
     reviewer?: usersOrderByWithRelationInput
     country_ref?: countriesOrderByWithRelationInput
     city_ref?: citiesOrderByWithRelationInput
+    default_currency?: currenciesOrderByWithRelationInput
   }
 
   export type tenant_registrationsWhereUniqueInput = Prisma.AtLeast<{
@@ -50647,9 +50618,9 @@ export namespace Prisma {
     applicant_phone?: StringNullableFilter<"tenant_registrations"> | string | null
     clinic_name?: StringFilter<"tenant_registrations"> | string
     registration_number?: StringNullableFilter<"tenant_registrations"> | string | null
-    country?: StringNullableFilter<"tenant_registrations"> | string | null
-    country_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    country_id?: UuidFilter<"tenant_registrations"> | string
     city_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    default_currency_id?: UuidFilter<"tenant_registrations"> | string
     address?: StringNullableFilter<"tenant_registrations"> | string | null
     business_info?: JsonNullableFilter<"tenant_registrations">
     additional_info_request?: StringNullableFilter<"tenant_registrations"> | string | null
@@ -50662,8 +50633,9 @@ export namespace Prisma {
     tenant?: XOR<TenantsScalarRelationFilter, tenantsWhereInput>
     requested_plan?: XOR<Subscription_plansScalarRelationFilter, subscription_plansWhereInput>
     reviewer?: XOR<UsersNullableScalarRelationFilter, usersWhereInput> | null
-    country_ref?: XOR<CountriesNullableScalarRelationFilter, countriesWhereInput> | null
+    country_ref?: XOR<CountriesScalarRelationFilter, countriesWhereInput>
     city_ref?: XOR<CitiesNullableScalarRelationFilter, citiesWhereInput> | null
+    default_currency?: XOR<CurrenciesScalarRelationFilter, currenciesWhereInput>
   }, "id" | "tenant_id" | "request_ref" | "schema_name">
 
   export type tenant_registrationsOrderByWithAggregationInput = {
@@ -50678,9 +50650,9 @@ export namespace Prisma {
     applicant_phone?: SortOrderInput | SortOrder
     clinic_name?: SortOrder
     registration_number?: SortOrderInput | SortOrder
-    country?: SortOrderInput | SortOrder
-    country_id?: SortOrderInput | SortOrder
+    country_id?: SortOrder
     city_id?: SortOrderInput | SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrderInput | SortOrder
     business_info?: SortOrderInput | SortOrder
     additional_info_request?: SortOrderInput | SortOrder
@@ -50710,9 +50682,9 @@ export namespace Prisma {
     applicant_phone?: StringNullableWithAggregatesFilter<"tenant_registrations"> | string | null
     clinic_name?: StringWithAggregatesFilter<"tenant_registrations"> | string
     registration_number?: StringNullableWithAggregatesFilter<"tenant_registrations"> | string | null
-    country?: StringNullableWithAggregatesFilter<"tenant_registrations"> | string | null
-    country_id?: UuidNullableWithAggregatesFilter<"tenant_registrations"> | string | null
+    country_id?: UuidWithAggregatesFilter<"tenant_registrations"> | string
     city_id?: UuidNullableWithAggregatesFilter<"tenant_registrations"> | string | null
+    default_currency_id?: UuidWithAggregatesFilter<"tenant_registrations"> | string
     address?: StringNullableWithAggregatesFilter<"tenant_registrations"> | string | null
     business_info?: JsonNullableWithAggregatesFilter<"tenant_registrations">
     additional_info_request?: StringNullableWithAggregatesFilter<"tenant_registrations"> | string | null
@@ -52583,6 +52555,7 @@ export namespace Prisma {
     updated_by?: UuidNullableFilter<"currencies"> | string | null
     countries?: CountriesListRelationFilter
     tenants_default?: TenantsListRelationFilter
+    tenant_registrations?: Tenant_registrationsListRelationFilter
     subscription_plans?: Subscription_plansListRelationFilter
     tenant_subscriptions?: Tenant_subscriptionsListRelationFilter
     billing_invoices?: Billing_invoicesListRelationFilter
@@ -52613,6 +52586,7 @@ export namespace Prisma {
     updated_by?: SortOrderInput | SortOrder
     countries?: countriesOrderByRelationAggregateInput
     tenants_default?: tenantsOrderByRelationAggregateInput
+    tenant_registrations?: tenant_registrationsOrderByRelationAggregateInput
     subscription_plans?: subscription_plansOrderByRelationAggregateInput
     tenant_subscriptions?: tenant_subscriptionsOrderByRelationAggregateInput
     billing_invoices?: billing_invoicesOrderByRelationAggregateInput
@@ -52646,6 +52620,7 @@ export namespace Prisma {
     updated_by?: UuidNullableFilter<"currencies"> | string | null
     countries?: CountriesListRelationFilter
     tenants_default?: TenantsListRelationFilter
+    tenant_registrations?: Tenant_registrationsListRelationFilter
     subscription_plans?: Subscription_plansListRelationFilter
     tenant_subscriptions?: Tenant_subscriptionsListRelationFilter
     billing_invoices?: Billing_invoicesListRelationFilter
@@ -54064,7 +54039,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -54076,9 +54050,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -54110,10 +54084,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -54154,7 +54127,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54166,9 +54138,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -54200,10 +54172,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54245,10 +54216,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -54275,7 +54245,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54303,10 +54272,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54329,7 +54297,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -54341,8 +54308,9 @@ export namespace Prisma {
     tenant: tenantsCreateNestedOneWithoutRegistrationInput
     requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
     reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
-    country_ref?: countriesCreateNestedOneWithoutTenant_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
     city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateInput = {
@@ -54357,9 +54325,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -54381,7 +54349,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54393,8 +54360,9 @@ export namespace Prisma {
     tenant?: tenantsUpdateOneRequiredWithoutRegistrationNestedInput
     requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
     reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenant_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
     city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateInput = {
@@ -54409,9 +54377,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54435,9 +54403,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -54459,7 +54427,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54482,9 +54449,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -56546,6 +56513,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -56576,6 +56544,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -56606,6 +56575,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -56636,6 +56606,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -58057,9 +58028,9 @@ export namespace Prisma {
     not?: NestedEnumSubscriptionStatusFilter<$PrismaModel> | $Enums.SubscriptionStatus
   }
 
-  export type CountriesNullableScalarRelationFilter = {
-    is?: countriesWhereInput | null
-    isNot?: countriesWhereInput | null
+  export type CountriesScalarRelationFilter = {
+    is?: countriesWhereInput
+    isNot?: countriesWhereInput
   }
 
   export type CitiesNullableScalarRelationFilter = {
@@ -58067,9 +58038,9 @@ export namespace Prisma {
     isNot?: citiesWhereInput | null
   }
 
-  export type CurrenciesNullableScalarRelationFilter = {
-    is?: currenciesWhereInput | null
-    isNot?: currenciesWhereInput | null
+  export type CurrenciesScalarRelationFilter = {
+    is?: currenciesWhereInput
+    isNot?: currenciesWhereInput
   }
 
   export type Tenant_registrationsNullableScalarRelationFilter = {
@@ -58177,7 +58148,6 @@ export namespace Prisma {
     schema_version?: SortOrder
     contact_email?: SortOrder
     contact_phone?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
     default_currency_id?: SortOrder
@@ -58208,7 +58178,6 @@ export namespace Prisma {
     schema_version?: SortOrder
     contact_email?: SortOrder
     contact_phone?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
     default_currency_id?: SortOrder
@@ -58238,7 +58207,6 @@ export namespace Prisma {
     schema_version?: SortOrder
     contact_email?: SortOrder
     contact_phone?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
     default_currency_id?: SortOrder
@@ -58315,9 +58283,9 @@ export namespace Prisma {
     applicant_phone?: SortOrder
     clinic_name?: SortOrder
     registration_number?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrder
     business_info?: SortOrder
     additional_info_request?: SortOrder
@@ -58341,9 +58309,9 @@ export namespace Prisma {
     applicant_phone?: SortOrder
     clinic_name?: SortOrder
     registration_number?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrder
     additional_info_request?: SortOrder
     applicant_response?: SortOrder
@@ -58366,9 +58334,9 @@ export namespace Prisma {
     applicant_phone?: SortOrder
     clinic_name?: SortOrder
     registration_number?: SortOrder
-    country?: SortOrder
     country_id?: SortOrder
     city_id?: SortOrder
+    default_currency_id?: SortOrder
     address?: SortOrder
     additional_info_request?: SortOrder
     applicant_response?: SortOrder
@@ -58533,11 +58501,6 @@ export namespace Prisma {
     in?: $Enums.PlanStatus[] | ListEnumPlanStatusFieldRefInput<$PrismaModel>
     notIn?: $Enums.PlanStatus[] | ListEnumPlanStatusFieldRefInput<$PrismaModel>
     not?: NestedEnumPlanStatusFilter<$PrismaModel> | $Enums.PlanStatus
-  }
-
-  export type CurrenciesScalarRelationFilter = {
-    is?: currenciesWhereInput
-    isNot?: currenciesWhereInput
   }
 
   export type Subscription_featuresListRelationFilter = {
@@ -58999,6 +58962,11 @@ export namespace Prisma {
     created_by?: SortOrder
     created_at?: SortOrder
     updated_at?: SortOrder
+  }
+
+  export type CountriesNullableScalarRelationFilter = {
+    is?: countriesWhereInput | null
+    isNot?: countriesWhereInput | null
   }
 
   export type tax_configurationsCountOrderByAggregateInput = {
@@ -59925,6 +59893,11 @@ export namespace Prisma {
     _max?: NestedEnumCurrencySymbolPositionFilter<$PrismaModel>
   }
 
+  export type CurrenciesNullableScalarRelationFilter = {
+    is?: currenciesWhereInput | null
+    isNot?: currenciesWhereInput | null
+  }
+
   export type CitiesListRelationFilter = {
     every?: citiesWhereInput
     some?: citiesWhereInput
@@ -60030,11 +60003,6 @@ export namespace Prisma {
     latitude?: SortOrder
     longitude?: SortOrder
     display_order?: SortOrder
-  }
-
-  export type CountriesScalarRelationFilter = {
-    is?: countriesWhereInput
-    isNot?: countriesWhereInput
   }
 
   export type citiesCountry_idSlugCompoundUniqueInput = {
@@ -61154,12 +61122,10 @@ export namespace Prisma {
     update?: XOR<XOR<usersUpdateToOneWithWhereWithoutOwned_tenantsInput, usersUpdateWithoutOwned_tenantsInput>, usersUncheckedUpdateWithoutOwned_tenantsInput>
   }
 
-  export type countriesUpdateOneWithoutTenantsNestedInput = {
+  export type countriesUpdateOneRequiredWithoutTenantsNestedInput = {
     create?: XOR<countriesCreateWithoutTenantsInput, countriesUncheckedCreateWithoutTenantsInput>
     connectOrCreate?: countriesCreateOrConnectWithoutTenantsInput
     upsert?: countriesUpsertWithoutTenantsInput
-    disconnect?: countriesWhereInput | boolean
-    delete?: countriesWhereInput | boolean
     connect?: countriesWhereUniqueInput
     update?: XOR<XOR<countriesUpdateToOneWithWhereWithoutTenantsInput, countriesUpdateWithoutTenantsInput>, countriesUncheckedUpdateWithoutTenantsInput>
   }
@@ -61174,12 +61140,10 @@ export namespace Prisma {
     update?: XOR<XOR<citiesUpdateToOneWithWhereWithoutTenantsInput, citiesUpdateWithoutTenantsInput>, citiesUncheckedUpdateWithoutTenantsInput>
   }
 
-  export type currenciesUpdateOneWithoutTenants_defaultNestedInput = {
+  export type currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput = {
     create?: XOR<currenciesCreateWithoutTenants_defaultInput, currenciesUncheckedCreateWithoutTenants_defaultInput>
     connectOrCreate?: currenciesCreateOrConnectWithoutTenants_defaultInput
     upsert?: currenciesUpsertWithoutTenants_defaultInput
-    disconnect?: currenciesWhereInput | boolean
-    delete?: currenciesWhereInput | boolean
     connect?: currenciesWhereUniqueInput
     update?: XOR<XOR<currenciesUpdateToOneWithWhereWithoutTenants_defaultInput, currenciesUpdateWithoutTenants_defaultInput>, currenciesUncheckedUpdateWithoutTenants_defaultInput>
   }
@@ -61590,6 +61554,12 @@ export namespace Prisma {
     connect?: citiesWhereUniqueInput
   }
 
+  export type currenciesCreateNestedOneWithoutTenant_registrationsInput = {
+    create?: XOR<currenciesCreateWithoutTenant_registrationsInput, currenciesUncheckedCreateWithoutTenant_registrationsInput>
+    connectOrCreate?: currenciesCreateOrConnectWithoutTenant_registrationsInput
+    connect?: currenciesWhereUniqueInput
+  }
+
   export type tenantsUpdateOneRequiredWithoutRegistrationNestedInput = {
     create?: XOR<tenantsCreateWithoutRegistrationInput, tenantsUncheckedCreateWithoutRegistrationInput>
     connectOrCreate?: tenantsCreateOrConnectWithoutRegistrationInput
@@ -61616,12 +61586,10 @@ export namespace Prisma {
     update?: XOR<XOR<usersUpdateToOneWithWhereWithoutReviewed_registrationsInput, usersUpdateWithoutReviewed_registrationsInput>, usersUncheckedUpdateWithoutReviewed_registrationsInput>
   }
 
-  export type countriesUpdateOneWithoutTenant_registrationsNestedInput = {
+  export type countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput = {
     create?: XOR<countriesCreateWithoutTenant_registrationsInput, countriesUncheckedCreateWithoutTenant_registrationsInput>
     connectOrCreate?: countriesCreateOrConnectWithoutTenant_registrationsInput
     upsert?: countriesUpsertWithoutTenant_registrationsInput
-    disconnect?: countriesWhereInput | boolean
-    delete?: countriesWhereInput | boolean
     connect?: countriesWhereUniqueInput
     update?: XOR<XOR<countriesUpdateToOneWithWhereWithoutTenant_registrationsInput, countriesUpdateWithoutTenant_registrationsInput>, countriesUncheckedUpdateWithoutTenant_registrationsInput>
   }
@@ -61634,6 +61602,14 @@ export namespace Prisma {
     delete?: citiesWhereInput | boolean
     connect?: citiesWhereUniqueInput
     update?: XOR<XOR<citiesUpdateToOneWithWhereWithoutTenant_registrationsInput, citiesUpdateWithoutTenant_registrationsInput>, citiesUncheckedUpdateWithoutTenant_registrationsInput>
+  }
+
+  export type currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput = {
+    create?: XOR<currenciesCreateWithoutTenant_registrationsInput, currenciesUncheckedCreateWithoutTenant_registrationsInput>
+    connectOrCreate?: currenciesCreateOrConnectWithoutTenant_registrationsInput
+    upsert?: currenciesUpsertWithoutTenant_registrationsInput
+    connect?: currenciesWhereUniqueInput
+    update?: XOR<XOR<currenciesUpdateToOneWithWhereWithoutTenant_registrationsInput, currenciesUpdateWithoutTenant_registrationsInput>, currenciesUncheckedUpdateWithoutTenant_registrationsInput>
   }
 
   export type usersCreateNestedOneWithoutTenant_membershipsInput = {
@@ -62856,6 +62832,13 @@ export namespace Prisma {
     connect?: tenantsWhereUniqueInput | tenantsWhereUniqueInput[]
   }
 
+  export type tenant_registrationsCreateNestedManyWithoutDefault_currencyInput = {
+    create?: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput> | tenant_registrationsCreateWithoutDefault_currencyInput[] | tenant_registrationsUncheckedCreateWithoutDefault_currencyInput[]
+    connectOrCreate?: tenant_registrationsCreateOrConnectWithoutDefault_currencyInput | tenant_registrationsCreateOrConnectWithoutDefault_currencyInput[]
+    createMany?: tenant_registrationsCreateManyDefault_currencyInputEnvelope
+    connect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+  }
+
   export type subscription_plansCreateNestedManyWithoutCurrency_refInput = {
     create?: XOR<subscription_plansCreateWithoutCurrency_refInput, subscription_plansUncheckedCreateWithoutCurrency_refInput> | subscription_plansCreateWithoutCurrency_refInput[] | subscription_plansUncheckedCreateWithoutCurrency_refInput[]
     connectOrCreate?: subscription_plansCreateOrConnectWithoutCurrency_refInput | subscription_plansCreateOrConnectWithoutCurrency_refInput[]
@@ -62910,6 +62893,13 @@ export namespace Prisma {
     connectOrCreate?: tenantsCreateOrConnectWithoutDefault_currencyInput | tenantsCreateOrConnectWithoutDefault_currencyInput[]
     createMany?: tenantsCreateManyDefault_currencyInputEnvelope
     connect?: tenantsWhereUniqueInput | tenantsWhereUniqueInput[]
+  }
+
+  export type tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput = {
+    create?: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput> | tenant_registrationsCreateWithoutDefault_currencyInput[] | tenant_registrationsUncheckedCreateWithoutDefault_currencyInput[]
+    connectOrCreate?: tenant_registrationsCreateOrConnectWithoutDefault_currencyInput | tenant_registrationsCreateOrConnectWithoutDefault_currencyInput[]
+    createMany?: tenant_registrationsCreateManyDefault_currencyInputEnvelope
+    connect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
   }
 
   export type subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput = {
@@ -62984,6 +62974,20 @@ export namespace Prisma {
     update?: tenantsUpdateWithWhereUniqueWithoutDefault_currencyInput | tenantsUpdateWithWhereUniqueWithoutDefault_currencyInput[]
     updateMany?: tenantsUpdateManyWithWhereWithoutDefault_currencyInput | tenantsUpdateManyWithWhereWithoutDefault_currencyInput[]
     deleteMany?: tenantsScalarWhereInput | tenantsScalarWhereInput[]
+  }
+
+  export type tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput = {
+    create?: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput> | tenant_registrationsCreateWithoutDefault_currencyInput[] | tenant_registrationsUncheckedCreateWithoutDefault_currencyInput[]
+    connectOrCreate?: tenant_registrationsCreateOrConnectWithoutDefault_currencyInput | tenant_registrationsCreateOrConnectWithoutDefault_currencyInput[]
+    upsert?: tenant_registrationsUpsertWithWhereUniqueWithoutDefault_currencyInput | tenant_registrationsUpsertWithWhereUniqueWithoutDefault_currencyInput[]
+    createMany?: tenant_registrationsCreateManyDefault_currencyInputEnvelope
+    set?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    disconnect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    delete?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    connect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    update?: tenant_registrationsUpdateWithWhereUniqueWithoutDefault_currencyInput | tenant_registrationsUpdateWithWhereUniqueWithoutDefault_currencyInput[]
+    updateMany?: tenant_registrationsUpdateManyWithWhereWithoutDefault_currencyInput | tenant_registrationsUpdateManyWithWhereWithoutDefault_currencyInput[]
+    deleteMany?: tenant_registrationsScalarWhereInput | tenant_registrationsScalarWhereInput[]
   }
 
   export type subscription_plansUpdateManyWithoutCurrency_refNestedInput = {
@@ -63096,6 +63100,20 @@ export namespace Prisma {
     update?: tenantsUpdateWithWhereUniqueWithoutDefault_currencyInput | tenantsUpdateWithWhereUniqueWithoutDefault_currencyInput[]
     updateMany?: tenantsUpdateManyWithWhereWithoutDefault_currencyInput | tenantsUpdateManyWithWhereWithoutDefault_currencyInput[]
     deleteMany?: tenantsScalarWhereInput | tenantsScalarWhereInput[]
+  }
+
+  export type tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput = {
+    create?: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput> | tenant_registrationsCreateWithoutDefault_currencyInput[] | tenant_registrationsUncheckedCreateWithoutDefault_currencyInput[]
+    connectOrCreate?: tenant_registrationsCreateOrConnectWithoutDefault_currencyInput | tenant_registrationsCreateOrConnectWithoutDefault_currencyInput[]
+    upsert?: tenant_registrationsUpsertWithWhereUniqueWithoutDefault_currencyInput | tenant_registrationsUpsertWithWhereUniqueWithoutDefault_currencyInput[]
+    createMany?: tenant_registrationsCreateManyDefault_currencyInputEnvelope
+    set?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    disconnect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    delete?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    connect?: tenant_registrationsWhereUniqueInput | tenant_registrationsWhereUniqueInput[]
+    update?: tenant_registrationsUpdateWithWhereUniqueWithoutDefault_currencyInput | tenant_registrationsUpdateWithWhereUniqueWithoutDefault_currencyInput[]
+    updateMany?: tenant_registrationsUpdateManyWithWhereWithoutDefault_currencyInput | tenant_registrationsUpdateManyWithWhereWithoutDefault_currencyInput[]
+    deleteMany?: tenant_registrationsScalarWhereInput | tenant_registrationsScalarWhereInput[]
   }
 
   export type subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput = {
@@ -64186,7 +64204,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -64197,9 +64214,9 @@ export namespace Prisma {
     suspended_at?: Date | string | null
     created_by?: string | null
     updated_at?: Date | string
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -64230,10 +64247,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -64496,7 +64512,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -64507,8 +64522,9 @@ export namespace Prisma {
     updated_at?: Date | string
     tenant: tenantsCreateNestedOneWithoutRegistrationInput
     requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
-    country_ref?: countriesCreateNestedOneWithoutTenant_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
     city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateWithoutReviewerInput = {
@@ -64523,9 +64539,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -64580,10 +64596,9 @@ export namespace Prisma {
     schema_version?: StringNullableFilter<"tenants"> | string | null
     contact_email?: StringNullableFilter<"tenants"> | string | null
     contact_phone?: StringNullableFilter<"tenants"> | string | null
-    country?: StringNullableFilter<"tenants"> | string | null
-    country_id?: UuidNullableFilter<"tenants"> | string | null
+    country_id?: UuidFilter<"tenants"> | string
     city_id?: UuidNullableFilter<"tenants"> | string | null
-    default_currency_id?: UuidNullableFilter<"tenants"> | string | null
+    default_currency_id?: UuidFilter<"tenants"> | string
     address?: StringNullableFilter<"tenants"> | string | null
     business_info?: JsonNullableFilter<"tenants">
     suspension_reason?: StringNullableFilter<"tenants"> | string | null
@@ -64805,9 +64820,9 @@ export namespace Prisma {
     applicant_phone?: StringNullableFilter<"tenant_registrations"> | string | null
     clinic_name?: StringFilter<"tenant_registrations"> | string
     registration_number?: StringNullableFilter<"tenant_registrations"> | string | null
-    country?: StringNullableFilter<"tenant_registrations"> | string | null
-    country_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    country_id?: UuidFilter<"tenant_registrations"> | string
     city_id?: UuidNullableFilter<"tenant_registrations"> | string | null
+    default_currency_id?: UuidFilter<"tenant_registrations"> | string
     address?: StringNullableFilter<"tenant_registrations"> | string | null
     business_info?: JsonNullableFilter<"tenant_registrations">
     additional_info_request?: StringNullableFilter<"tenant_registrations"> | string | null
@@ -65563,7 +65578,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -65575,9 +65589,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -65608,10 +65622,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -65714,7 +65727,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -65726,9 +65738,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -65759,10 +65771,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -65855,7 +65866,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -65867,9 +65877,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -65900,10 +65910,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -66053,7 +66062,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -66065,9 +66073,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -66098,10 +66106,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -66413,6 +66420,7 @@ export namespace Prisma {
     created_by?: string | null
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -66442,6 +66450,7 @@ export namespace Prisma {
     created_by?: string | null
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -66465,7 +66474,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -66476,8 +66484,9 @@ export namespace Prisma {
     updated_at?: Date | string
     requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
     reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
-    country_ref?: countriesCreateNestedOneWithoutTenant_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
     city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateWithoutTenantInput = {
@@ -66491,9 +66500,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -67256,6 +67265,7 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -67285,6 +67295,7 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -67314,7 +67325,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -67325,8 +67335,9 @@ export namespace Prisma {
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
     reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenant_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
     city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateWithoutTenantInput = {
@@ -67340,9 +67351,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -67781,7 +67792,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -67793,9 +67803,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
     subscription?: tenant_subscriptionsCreateNestedOneWithoutTenantInput
@@ -67826,10 +67836,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -68088,6 +68097,71 @@ export namespace Prisma {
     create: XOR<citiesCreateWithoutTenant_registrationsInput, citiesUncheckedCreateWithoutTenant_registrationsInput>
   }
 
+  export type currenciesCreateWithoutTenant_registrationsInput = {
+    id?: string
+    code: string
+    numeric_code?: string | null
+    name: string
+    name_ar: string
+    symbol: string
+    symbol_ar?: string | null
+    symbol_position?: $Enums.CurrencySymbolPosition
+    decimal_digits?: number
+    thousands_separator?: string
+    decimal_separator?: string
+    is_default?: boolean
+    is_active?: boolean
+    display_order?: number
+    created_at?: Date | string
+    updated_at?: Date | string
+    deleted_at?: Date | string | null
+    created_by?: string | null
+    updated_by?: string | null
+    countries?: countriesCreateNestedManyWithoutDefault_currencyInput
+    tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
+    tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
+    billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
+    billing_payments?: billing_paymentsCreateNestedManyWithoutCurrency_refInput
+    billing_refunds?: billing_refundsCreateNestedManyWithoutCurrency_refInput
+    failed_payment_attempts?: failed_payment_attemptsCreateNestedManyWithoutCurrency_refInput
+  }
+
+  export type currenciesUncheckedCreateWithoutTenant_registrationsInput = {
+    id?: string
+    code: string
+    numeric_code?: string | null
+    name: string
+    name_ar: string
+    symbol: string
+    symbol_ar?: string | null
+    symbol_position?: $Enums.CurrencySymbolPosition
+    decimal_digits?: number
+    thousands_separator?: string
+    decimal_separator?: string
+    is_default?: boolean
+    is_active?: boolean
+    display_order?: number
+    created_at?: Date | string
+    updated_at?: Date | string
+    deleted_at?: Date | string | null
+    created_by?: string | null
+    updated_by?: string | null
+    countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
+    tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
+    billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
+    billing_payments?: billing_paymentsUncheckedCreateNestedManyWithoutCurrency_refInput
+    billing_refunds?: billing_refundsUncheckedCreateNestedManyWithoutCurrency_refInput
+    failed_payment_attempts?: failed_payment_attemptsUncheckedCreateNestedManyWithoutCurrency_refInput
+  }
+
+  export type currenciesCreateOrConnectWithoutTenant_registrationsInput = {
+    where: currenciesWhereUniqueInput
+    create: XOR<currenciesCreateWithoutTenant_registrationsInput, currenciesUncheckedCreateWithoutTenant_registrationsInput>
+  }
+
   export type tenantsUpsertWithoutRegistrationInput = {
     update: XOR<tenantsUpdateWithoutRegistrationInput, tenantsUncheckedUpdateWithoutRegistrationInput>
     create: XOR<tenantsCreateWithoutRegistrationInput, tenantsUncheckedCreateWithoutRegistrationInput>
@@ -68113,7 +68187,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -68125,9 +68198,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
     subscription?: tenant_subscriptionsUpdateOneWithoutTenantNestedInput
@@ -68158,10 +68231,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -68439,6 +68511,77 @@ export namespace Prisma {
     tenants?: tenantsUncheckedUpdateManyWithoutCity_refNestedInput
   }
 
+  export type currenciesUpsertWithoutTenant_registrationsInput = {
+    update: XOR<currenciesUpdateWithoutTenant_registrationsInput, currenciesUncheckedUpdateWithoutTenant_registrationsInput>
+    create: XOR<currenciesCreateWithoutTenant_registrationsInput, currenciesUncheckedCreateWithoutTenant_registrationsInput>
+    where?: currenciesWhereInput
+  }
+
+  export type currenciesUpdateToOneWithWhereWithoutTenant_registrationsInput = {
+    where?: currenciesWhereInput
+    data: XOR<currenciesUpdateWithoutTenant_registrationsInput, currenciesUncheckedUpdateWithoutTenant_registrationsInput>
+  }
+
+  export type currenciesUpdateWithoutTenant_registrationsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    code?: StringFieldUpdateOperationsInput | string
+    numeric_code?: NullableStringFieldUpdateOperationsInput | string | null
+    name?: StringFieldUpdateOperationsInput | string
+    name_ar?: StringFieldUpdateOperationsInput | string
+    symbol?: StringFieldUpdateOperationsInput | string
+    symbol_ar?: NullableStringFieldUpdateOperationsInput | string | null
+    symbol_position?: EnumCurrencySymbolPositionFieldUpdateOperationsInput | $Enums.CurrencySymbolPosition
+    decimal_digits?: IntFieldUpdateOperationsInput | number
+    thousands_separator?: StringFieldUpdateOperationsInput | string
+    decimal_separator?: StringFieldUpdateOperationsInput | string
+    is_default?: BoolFieldUpdateOperationsInput | boolean
+    is_active?: BoolFieldUpdateOperationsInput | boolean
+    display_order?: IntFieldUpdateOperationsInput | number
+    created_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    deleted_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    created_by?: NullableStringFieldUpdateOperationsInput | string | null
+    updated_by?: NullableStringFieldUpdateOperationsInput | string | null
+    countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
+    tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
+    tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
+    billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
+    billing_payments?: billing_paymentsUpdateManyWithoutCurrency_refNestedInput
+    billing_refunds?: billing_refundsUpdateManyWithoutCurrency_refNestedInput
+    failed_payment_attempts?: failed_payment_attemptsUpdateManyWithoutCurrency_refNestedInput
+  }
+
+  export type currenciesUncheckedUpdateWithoutTenant_registrationsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    code?: StringFieldUpdateOperationsInput | string
+    numeric_code?: NullableStringFieldUpdateOperationsInput | string | null
+    name?: StringFieldUpdateOperationsInput | string
+    name_ar?: StringFieldUpdateOperationsInput | string
+    symbol?: StringFieldUpdateOperationsInput | string
+    symbol_ar?: NullableStringFieldUpdateOperationsInput | string | null
+    symbol_position?: EnumCurrencySymbolPositionFieldUpdateOperationsInput | $Enums.CurrencySymbolPosition
+    decimal_digits?: IntFieldUpdateOperationsInput | number
+    thousands_separator?: StringFieldUpdateOperationsInput | string
+    decimal_separator?: StringFieldUpdateOperationsInput | string
+    is_default?: BoolFieldUpdateOperationsInput | boolean
+    is_active?: BoolFieldUpdateOperationsInput | boolean
+    display_order?: IntFieldUpdateOperationsInput | number
+    created_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    deleted_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    created_by?: NullableStringFieldUpdateOperationsInput | string | null
+    updated_by?: NullableStringFieldUpdateOperationsInput | string | null
+    countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
+    tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
+    billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
+    billing_payments?: billing_paymentsUncheckedUpdateManyWithoutCurrency_refNestedInput
+    billing_refunds?: billing_refundsUncheckedUpdateManyWithoutCurrency_refNestedInput
+    failed_payment_attempts?: failed_payment_attemptsUncheckedUpdateManyWithoutCurrency_refNestedInput
+  }
+
   export type usersCreateWithoutTenant_membershipsInput = {
     id?: string
     auth_user_id: string
@@ -68500,7 +68643,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -68512,9 +68654,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
     subscription?: tenant_subscriptionsCreateNestedOneWithoutTenantInput
@@ -68545,10 +68687,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -68657,7 +68798,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -68669,9 +68809,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
     subscription?: tenant_subscriptionsUpdateOneWithoutTenantNestedInput
@@ -68702,10 +68842,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -68745,7 +68884,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -68757,9 +68895,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     subscription?: tenant_subscriptionsCreateNestedOneWithoutTenantInput
@@ -68790,10 +68928,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -68896,7 +69033,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -68908,9 +69044,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     subscription?: tenant_subscriptionsUpdateOneWithoutTenantNestedInput
@@ -68941,10 +69077,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -69045,6 +69180,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsCreateNestedManyWithoutCurrency_refInput
@@ -69074,6 +69210,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -69192,7 +69329,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -69203,8 +69339,9 @@ export namespace Prisma {
     updated_at?: Date | string
     tenant: tenantsCreateNestedOneWithoutRegistrationInput
     reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
-    country_ref?: countriesCreateNestedOneWithoutTenant_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
     city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateWithoutRequested_planInput = {
@@ -69218,9 +69355,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -69275,6 +69412,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUpdateManyWithoutCurrency_refNestedInput
@@ -69304,6 +69442,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -69560,7 +69699,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -69572,9 +69710,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -69605,10 +69743,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -69765,6 +69902,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsCreateNestedManyWithoutCurrency_refInput
@@ -69794,6 +69932,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -69965,7 +70104,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -69977,9 +70115,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -70010,10 +70148,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -70188,6 +70325,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUpdateManyWithoutCurrency_refNestedInput
@@ -70217,6 +70355,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -70439,7 +70578,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -70451,9 +70589,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -70484,10 +70622,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -70543,7 +70680,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -70555,9 +70691,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -70588,10 +70724,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -70847,7 +70982,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -70859,9 +70993,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -70892,10 +71026,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -71015,6 +71148,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsCreateNestedManyWithoutCurrency_refInput
@@ -71044,6 +71178,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_payments?: billing_paymentsUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -71227,7 +71362,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -71239,9 +71373,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -71272,10 +71406,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -71407,6 +71540,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUpdateManyWithoutCurrency_refNestedInput
@@ -71436,6 +71570,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_payments?: billing_paymentsUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -71651,7 +71786,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -71663,9 +71797,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -71696,10 +71830,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -71801,7 +71934,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -71813,9 +71945,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -71846,10 +71978,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -71960,7 +72091,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -71972,9 +72102,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -72005,10 +72135,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -72159,6 +72288,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -72188,6 +72318,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -72322,7 +72453,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -72334,9 +72464,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -72367,10 +72497,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -72539,6 +72668,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -72568,6 +72698,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -72701,7 +72832,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -72713,9 +72843,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -72746,10 +72876,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -72802,6 +72931,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -72831,6 +72961,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -72976,7 +73107,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -72988,9 +73118,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -73021,10 +73151,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -73083,6 +73212,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -73112,6 +73242,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -73188,7 +73319,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -73200,9 +73330,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -73233,10 +73363,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -73289,6 +73418,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -73318,6 +73448,7 @@ export namespace Prisma {
     updated_by?: string | null
     countries?: countriesUncheckedCreateNestedManyWithoutDefault_currencyInput
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -73416,7 +73547,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -73428,9 +73558,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -73461,10 +73591,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -73523,6 +73652,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -73552,6 +73682,7 @@ export namespace Prisma {
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     countries?: countriesUncheckedUpdateManyWithoutDefault_currencyNestedInput
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -73573,7 +73704,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -73585,9 +73715,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -73618,10 +73748,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -73711,7 +73840,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -73723,9 +73851,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -73756,10 +73884,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -73975,7 +74102,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -73987,9 +74113,9 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -74020,10 +74146,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -74102,7 +74227,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -74114,9 +74238,9 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -74147,10 +74271,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -74285,7 +74408,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -74297,7 +74419,7 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
@@ -74330,8 +74452,7 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
@@ -74366,6 +74487,66 @@ export namespace Prisma {
 
   export type tenantsCreateManyDefault_currencyInputEnvelope = {
     data: tenantsCreateManyDefault_currencyInput | tenantsCreateManyDefault_currencyInput[]
+    skipDuplicates?: boolean
+  }
+
+  export type tenant_registrationsCreateWithoutDefault_currencyInput = {
+    id?: string
+    request_ref: string
+    schema_name?: string | null
+    specialty_id?: string | null
+    applicant_name: string
+    applicant_email: string
+    applicant_phone?: string | null
+    clinic_name: string
+    registration_number?: string | null
+    address?: string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: string | null
+    applicant_response?: string | null
+    reviewed_at?: Date | string | null
+    rejection_reason?: string | null
+    created_at?: Date | string
+    updated_at?: Date | string
+    tenant: tenantsCreateNestedOneWithoutRegistrationInput
+    requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
+    reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
+    city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+  }
+
+  export type tenant_registrationsUncheckedCreateWithoutDefault_currencyInput = {
+    id?: string
+    tenant_id: string
+    request_ref: string
+    schema_name?: string | null
+    requested_plan_id: string
+    specialty_id?: string | null
+    applicant_name: string
+    applicant_email: string
+    applicant_phone?: string | null
+    clinic_name: string
+    registration_number?: string | null
+    country_id: string
+    city_id?: string | null
+    address?: string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: string | null
+    applicant_response?: string | null
+    reviewed_by?: string | null
+    reviewed_at?: Date | string | null
+    rejection_reason?: string | null
+    created_at?: Date | string
+    updated_at?: Date | string
+  }
+
+  export type tenant_registrationsCreateOrConnectWithoutDefault_currencyInput = {
+    where: tenant_registrationsWhereUniqueInput
+    create: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput>
+  }
+
+  export type tenant_registrationsCreateManyDefault_currencyInputEnvelope = {
+    data: tenant_registrationsCreateManyDefault_currencyInput | tenant_registrationsCreateManyDefault_currencyInput[]
     skipDuplicates?: boolean
   }
 
@@ -74751,6 +74932,22 @@ export namespace Prisma {
     data: XOR<tenantsUpdateManyMutationInput, tenantsUncheckedUpdateManyWithoutDefault_currencyInput>
   }
 
+  export type tenant_registrationsUpsertWithWhereUniqueWithoutDefault_currencyInput = {
+    where: tenant_registrationsWhereUniqueInput
+    update: XOR<tenant_registrationsUpdateWithoutDefault_currencyInput, tenant_registrationsUncheckedUpdateWithoutDefault_currencyInput>
+    create: XOR<tenant_registrationsCreateWithoutDefault_currencyInput, tenant_registrationsUncheckedCreateWithoutDefault_currencyInput>
+  }
+
+  export type tenant_registrationsUpdateWithWhereUniqueWithoutDefault_currencyInput = {
+    where: tenant_registrationsWhereUniqueInput
+    data: XOR<tenant_registrationsUpdateWithoutDefault_currencyInput, tenant_registrationsUncheckedUpdateWithoutDefault_currencyInput>
+  }
+
+  export type tenant_registrationsUpdateManyWithWhereWithoutDefault_currencyInput = {
+    where: tenant_registrationsScalarWhereInput
+    data: XOR<tenant_registrationsUpdateManyMutationInput, tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyInput>
+  }
+
   export type subscription_plansUpsertWithWhereUniqueWithoutCurrency_refInput = {
     where: subscription_plansWhereUniqueInput
     update: XOR<subscription_plansUpdateWithoutCurrency_refInput, subscription_plansUncheckedUpdateWithoutCurrency_refInput>
@@ -74901,6 +75098,7 @@ export namespace Prisma {
     created_by?: string | null
     updated_by?: string | null
     tenants_default?: tenantsCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesCreateNestedManyWithoutCurrency_refInput
@@ -74930,6 +75128,7 @@ export namespace Prisma {
     created_by?: string | null
     updated_by?: string | null
     tenants_default?: tenantsUncheckedCreateNestedManyWithoutDefault_currencyInput
+    tenant_registrations?: tenant_registrationsUncheckedCreateNestedManyWithoutDefault_currencyInput
     subscription_plans?: subscription_plansUncheckedCreateNestedManyWithoutCurrency_refInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedCreateNestedManyWithoutCurrency_refInput
     billing_invoices?: billing_invoicesUncheckedCreateNestedManyWithoutCurrency_refInput
@@ -75013,7 +75212,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -75026,7 +75224,7 @@ export namespace Prisma {
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
     city_ref?: citiesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -75058,9 +75256,8 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -75107,7 +75304,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -75120,6 +75316,7 @@ export namespace Prisma {
     requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
     reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
     city_ref?: citiesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateWithoutCountry_refInput = {
@@ -75134,8 +75331,8 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -75223,6 +75420,7 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     tenants_default?: tenantsUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUpdateManyWithoutCurrency_refNestedInput
@@ -75252,6 +75450,7 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_by?: NullableStringFieldUpdateOperationsInput | string | null
     tenants_default?: tenantsUncheckedUpdateManyWithoutDefault_currencyNestedInput
+    tenant_registrations?: tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyNestedInput
     subscription_plans?: subscription_plansUncheckedUpdateManyWithoutCurrency_refNestedInput
     tenant_subscriptions?: tenant_subscriptionsUncheckedUpdateManyWithoutCurrency_refNestedInput
     billing_invoices?: billing_invoicesUncheckedUpdateManyWithoutCurrency_refNestedInput
@@ -75440,7 +75639,6 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -75452,8 +75650,8 @@ export namespace Prisma {
     created_by?: string | null
     updated_at?: Date | string
     owner: usersCreateNestedOneWithoutOwned_tenantsInput
-    country_ref?: countriesCreateNestedOneWithoutTenantsInput
-    default_currency?: currenciesCreateNestedOneWithoutTenants_defaultInput
+    country_ref: countriesCreateNestedOneWithoutTenantsInput
+    default_currency: currenciesCreateNestedOneWithoutTenants_defaultInput
     registration?: tenant_registrationsCreateNestedOneWithoutTenantInput
     memberships?: tenant_membershipsCreateNestedManyWithoutTenantInput
     onboarding_history?: tenant_onboarding_historyCreateNestedManyWithoutTenantInput
@@ -75485,9 +75683,8 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
-    default_currency_id?: string | null
+    country_id: string
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -75534,7 +75731,6 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -75546,7 +75742,8 @@ export namespace Prisma {
     tenant: tenantsCreateNestedOneWithoutRegistrationInput
     requested_plan: subscription_plansCreateNestedOneWithoutRegistrationsInput
     reviewer?: usersCreateNestedOneWithoutReviewed_registrationsInput
-    country_ref?: countriesCreateNestedOneWithoutTenant_registrationsInput
+    country_ref: countriesCreateNestedOneWithoutTenant_registrationsInput
+    default_currency: currenciesCreateNestedOneWithoutTenant_registrationsInput
   }
 
   export type tenant_registrationsUncheckedCreateWithoutCity_refInput = {
@@ -75561,8 +75758,8 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -75697,10 +75894,9 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -75803,9 +75999,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -75830,7 +76026,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -75841,9 +76036,9 @@ export namespace Prisma {
     suspended_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -75874,10 +76069,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -75918,10 +76112,9 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -76178,7 +76371,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -76189,8 +76381,9 @@ export namespace Prisma {
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     tenant?: tenantsUpdateOneRequiredWithoutRegistrationNestedInput
     requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenant_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
     city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateWithoutReviewerInput = {
@@ -76205,9 +76398,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -76230,9 +76423,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -77211,9 +77404,9 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -77346,7 +77539,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -77357,8 +77549,9 @@ export namespace Prisma {
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     tenant?: tenantsUpdateOneRequiredWithoutRegistrationNestedInput
     reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenant_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
     city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateWithoutRequested_planInput = {
@@ -77372,9 +77565,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -77397,9 +77590,9 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -78190,8 +78383,7 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
     city_id?: string | null
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
@@ -78202,6 +78394,31 @@ export namespace Prisma {
     activated_at?: Date | string | null
     suspended_at?: Date | string | null
     created_by?: string | null
+    updated_at?: Date | string
+  }
+
+  export type tenant_registrationsCreateManyDefault_currencyInput = {
+    id?: string
+    tenant_id: string
+    request_ref: string
+    schema_name?: string | null
+    requested_plan_id: string
+    specialty_id?: string | null
+    applicant_name: string
+    applicant_email: string
+    applicant_phone?: string | null
+    clinic_name: string
+    registration_number?: string | null
+    country_id: string
+    city_id?: string | null
+    address?: string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: string | null
+    applicant_response?: string | null
+    reviewed_by?: string | null
+    reviewed_at?: Date | string | null
+    rejection_reason?: string | null
+    created_at?: Date | string
     updated_at?: Date | string
   }
 
@@ -78419,7 +78636,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -78431,7 +78647,7 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
@@ -78464,8 +78680,7 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
@@ -78508,8 +78723,7 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
@@ -78520,6 +78734,81 @@ export namespace Prisma {
     activated_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     suspended_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
+    updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type tenant_registrationsUpdateWithoutDefault_currencyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    request_ref?: StringFieldUpdateOperationsInput | string
+    schema_name?: NullableStringFieldUpdateOperationsInput | string | null
+    specialty_id?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_name?: StringFieldUpdateOperationsInput | string
+    applicant_email?: StringFieldUpdateOperationsInput | string
+    applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
+    clinic_name?: StringFieldUpdateOperationsInput | string
+    registration_number?: NullableStringFieldUpdateOperationsInput | string | null
+    address?: NullableStringFieldUpdateOperationsInput | string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_response?: NullableStringFieldUpdateOperationsInput | string | null
+    reviewed_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    rejection_reason?: NullableStringFieldUpdateOperationsInput | string | null
+    created_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    tenant?: tenantsUpdateOneRequiredWithoutRegistrationNestedInput
+    requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
+    reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
+    city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+  }
+
+  export type tenant_registrationsUncheckedUpdateWithoutDefault_currencyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    tenant_id?: StringFieldUpdateOperationsInput | string
+    request_ref?: StringFieldUpdateOperationsInput | string
+    schema_name?: NullableStringFieldUpdateOperationsInput | string | null
+    requested_plan_id?: StringFieldUpdateOperationsInput | string
+    specialty_id?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_name?: StringFieldUpdateOperationsInput | string
+    applicant_email?: StringFieldUpdateOperationsInput | string
+    applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
+    clinic_name?: StringFieldUpdateOperationsInput | string
+    registration_number?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    address?: NullableStringFieldUpdateOperationsInput | string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_response?: NullableStringFieldUpdateOperationsInput | string | null
+    reviewed_by?: NullableStringFieldUpdateOperationsInput | string | null
+    reviewed_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    rejection_reason?: NullableStringFieldUpdateOperationsInput | string | null
+    created_at?: DateTimeFieldUpdateOperationsInput | Date | string
+    updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type tenant_registrationsUncheckedUpdateManyWithoutDefault_currencyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    tenant_id?: StringFieldUpdateOperationsInput | string
+    request_ref?: StringFieldUpdateOperationsInput | string
+    schema_name?: NullableStringFieldUpdateOperationsInput | string | null
+    requested_plan_id?: StringFieldUpdateOperationsInput | string
+    specialty_id?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_name?: StringFieldUpdateOperationsInput | string
+    applicant_email?: StringFieldUpdateOperationsInput | string
+    applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
+    clinic_name?: StringFieldUpdateOperationsInput | string
+    registration_number?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    address?: NullableStringFieldUpdateOperationsInput | string | null
+    business_info?: NullableJsonNullValueInput | InputJsonValue
+    additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
+    applicant_response?: NullableStringFieldUpdateOperationsInput | string | null
+    reviewed_by?: NullableStringFieldUpdateOperationsInput | string | null
+    reviewed_at?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    rejection_reason?: NullableStringFieldUpdateOperationsInput | string | null
+    created_at?: DateTimeFieldUpdateOperationsInput | Date | string
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 
@@ -78941,9 +79230,8 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
     city_id?: string | null
-    default_currency_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -78968,8 +79256,8 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
     city_id?: string | null
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -79074,7 +79362,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79087,7 +79374,7 @@ export namespace Prisma {
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
     city_ref?: citiesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -79119,9 +79406,8 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79163,9 +79449,8 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79188,7 +79473,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79201,6 +79485,7 @@ export namespace Prisma {
     requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
     reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
     city_ref?: citiesUpdateOneWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateWithoutCountry_refInput = {
@@ -79215,8 +79500,8 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79240,8 +79525,8 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     city_id?: NullableStringFieldUpdateOperationsInput | string | null
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79304,9 +79589,8 @@ export namespace Prisma {
     schema_version?: string | null
     contact_email?: string | null
     contact_phone?: string | null
-    country?: string | null
-    country_id?: string | null
-    default_currency_id?: string | null
+    country_id: string
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: string | null
@@ -79331,8 +79615,8 @@ export namespace Prisma {
     applicant_phone?: string | null
     clinic_name: string
     registration_number?: string | null
-    country?: string | null
-    country_id?: string | null
+    country_id: string
+    default_currency_id: string
     address?: string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: string | null
@@ -79358,7 +79642,6 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79370,8 +79653,8 @@ export namespace Prisma {
     created_by?: NullableStringFieldUpdateOperationsInput | string | null
     updated_at?: DateTimeFieldUpdateOperationsInput | Date | string
     owner?: usersUpdateOneRequiredWithoutOwned_tenantsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenantsNestedInput
-    default_currency?: currenciesUpdateOneWithoutTenants_defaultNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenantsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenants_defaultNestedInput
     registration?: tenant_registrationsUpdateOneWithoutTenantNestedInput
     memberships?: tenant_membershipsUpdateManyWithoutTenantNestedInput
     onboarding_history?: tenant_onboarding_historyUpdateManyWithoutTenantNestedInput
@@ -79403,9 +79686,8 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79447,9 +79729,8 @@ export namespace Prisma {
     schema_version?: NullableStringFieldUpdateOperationsInput | string | null
     contact_email?: NullableStringFieldUpdateOperationsInput | string | null
     contact_phone?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
-    default_currency_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     suspension_reason?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79472,7 +79753,6 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79484,7 +79764,8 @@ export namespace Prisma {
     tenant?: tenantsUpdateOneRequiredWithoutRegistrationNestedInput
     requested_plan?: subscription_plansUpdateOneRequiredWithoutRegistrationsNestedInput
     reviewer?: usersUpdateOneWithoutReviewed_registrationsNestedInput
-    country_ref?: countriesUpdateOneWithoutTenant_registrationsNestedInput
+    country_ref?: countriesUpdateOneRequiredWithoutTenant_registrationsNestedInput
+    default_currency?: currenciesUpdateOneRequiredWithoutTenant_registrationsNestedInput
   }
 
   export type tenant_registrationsUncheckedUpdateWithoutCity_refInput = {
@@ -79499,8 +79780,8 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null
@@ -79524,8 +79805,8 @@ export namespace Prisma {
     applicant_phone?: NullableStringFieldUpdateOperationsInput | string | null
     clinic_name?: StringFieldUpdateOperationsInput | string
     registration_number?: NullableStringFieldUpdateOperationsInput | string | null
-    country?: NullableStringFieldUpdateOperationsInput | string | null
-    country_id?: NullableStringFieldUpdateOperationsInput | string | null
+    country_id?: StringFieldUpdateOperationsInput | string
+    default_currency_id?: StringFieldUpdateOperationsInput | string
     address?: NullableStringFieldUpdateOperationsInput | string | null
     business_info?: NullableJsonNullValueInput | InputJsonValue
     additional_info_request?: NullableStringFieldUpdateOperationsInput | string | null

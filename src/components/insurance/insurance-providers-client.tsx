@@ -64,23 +64,19 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useTranslations } from "next-intl";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 
 function formatRuleShort(
   type: DeductionType | null | undefined,
   value: number | null | undefined,
   fallbackType: DeductionType,
+  formatMoney: (amount: number) => string,
 ): string | null {
   if (value === null || value === undefined) return null;
   const resolvedType = type ?? fallbackType;
   return resolvedType === "fixed"
-    ? `$${Number(value).toFixed(2)}`
+    ? formatMoney(Number(value))
     : `${Number(value)}%`;
-}
-
-function deductionLabel(row: InsuranceProviderRow): string {
-  return row.deduction_type === "fixed"
-    ? `$${row.deduction_value.toFixed(2)} / visit`
-    : `${row.deduction_value}% of invoice`;
 }
 
 const emptyForm: InsuranceProviderData = {
@@ -101,6 +97,7 @@ const emptyForm: InsuranceProviderData = {
 
 export function InsuranceProvidersClient() {
   const t = useTranslations("insurance.providers");
+  const { formatMoney } = useTenantCurrency();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<InsuranceProviderRow | null>(null);
   const [deleting, setDeleting] = useState<InsuranceProviderRow | null>(null);
@@ -179,7 +176,7 @@ export function InsuranceProvidersClient() {
 
   const formatDeductionLabel = (row: InsuranceProviderRow): string =>
     row.deduction_type === "fixed"
-      ? t("perVisit", { amount: row.deduction_value.toFixed(2) })
+      ? t("perVisit", { amount: formatMoney(row.deduction_value) })
       : t("percentOfInvoice", { percent: row.deduction_value });
 
   const columns: ColumnDef<InsuranceProviderRow>[] = [
@@ -211,16 +208,19 @@ export function InsuranceProvidersClient() {
           r.consultation_deduction_type,
           r.consultation_deduction_value,
           r.deduction_type,
+          formatMoney,
         );
         const labLabel = formatRuleShort(
           r.lab_deduction_type,
           r.lab_deduction_value,
           r.deduction_type,
+          formatMoney,
         );
         const pharmLabel = formatRuleShort(
           r.pharmacy_deduction_type,
           r.pharmacy_deduction_value,
           r.deduction_type,
+          formatMoney,
         );
 
         return (

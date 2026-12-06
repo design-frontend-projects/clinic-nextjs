@@ -256,7 +256,7 @@ export async function requestTenantAccountAction(
     const input = parsed.data;
     const normalizedEmail = input.email.trim().toLowerCase();
 
-    const [emailCheck, plan, specialty] = await Promise.all([
+    const [emailCheck, plan, specialty, country, currency] = await Promise.all([
       checkTenantOwnerEmailInCore(normalizedEmail, { cleanupOrphan: true }),
       prismaCore.subscription_plans.findFirst({
         where: {
@@ -269,6 +269,14 @@ export async function requestTenantAccountAction(
       }),
       prismaCore.specialties.findFirst({
         where: { id: input.specialtyId, is_active: true },
+        select: { id: true },
+      }),
+      prismaCore.countries.findFirst({
+        where: { id: input.countryId, is_active: true, deleted_at: null },
+        select: { id: true },
+      }),
+      prismaCore.currencies.findFirst({
+        where: { id: input.currencyId, is_active: true, deleted_at: null },
         select: { id: true },
       }),
     ]);
@@ -289,6 +297,16 @@ export async function requestTenantAccountAction(
     if (!specialty) {
       const msg = "Selected clinic specialty is not available.";
       return { error: msg, fieldErrors: { specialtyId: msg } };
+    }
+
+    if (!country) {
+      const msg = "Selected country is not available.";
+      return { error: msg, fieldErrors: { countryId: msg } };
+    }
+
+    if (!currency) {
+      const msg = "Selected currency is not available.";
+      return { error: msg, fieldErrors: { currencyId: msg } };
     }
 
     let authUserId: string;
@@ -324,6 +342,8 @@ export async function requestTenantAccountAction(
         registrationNumber: input.registrationNumber || null,
         clinicEmail: input.clinicEmail || null,
         clinicPhone: input.clinicPhone || null,
+        countryId: input.countryId,
+        currencyId: input.currencyId,
         requestedPlanId: input.planId,
         specialtyId: input.specialtyId,
       });

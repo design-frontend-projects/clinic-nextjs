@@ -23,6 +23,10 @@ import {
   type PlanOption,
 } from "@/types/tenant-creation.types";
 import type { ActiveSpecialty } from "@/types/specialty.types";
+import type {
+  PublicCountryOption,
+  PublicCurrencyOption,
+} from "@/types/geo-currency.types";
 import {
   TempPasswordDialog,
   type TempPasswordInfo,
@@ -45,9 +49,16 @@ import {
 interface TenantCreateFormProps {
   plans: PlanOption[];
   specialties: ActiveSpecialty[];
+  countries: PublicCountryOption[];
+  currencies: PublicCurrencyOption[];
 }
 
-export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) {
+export function TenantCreateForm({
+  plans,
+  specialties,
+  countries,
+  currencies,
+}: TenantCreateFormProps) {
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations("appOwner.tenantCreate");
@@ -63,6 +74,8 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
         registration_number: "",
         email: "",
         phone: "",
+        country_id: "",
+        currency_id: "",
         specialty_id: "",
       },
       plan_id: "",
@@ -70,6 +83,19 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
       specialtyIds: [],
     },
   });
+
+  const handleCountryChange = (nextCountryId: string) => {
+    form.setValue("clinic.country_id", nextCountryId, { shouldValidate: true });
+    const matchedCountry = countries.find((c) => c.id === nextCountryId);
+    if (
+      matchedCountry?.default_currency_id &&
+      currencies.some((cur) => cur.id === matchedCountry.default_currency_id)
+    ) {
+      form.setValue("clinic.currency_id", matchedCountry.default_currency_id, {
+        shouldValidate: true,
+      });
+    }
+  };
 
   const [selectedSpecialtyIds, setSelectedSpecialtyIds] = useState<string[]>([]);
 
@@ -213,6 +239,59 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
                   )}
                 />
                 {fieldError(form.formState.errors.clinic?.phone?.message)}
+              </div>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="clinic_country_id">{t("countryLabel")}</Label>
+                <Select
+                  value={form.watch("clinic.country_id") || ""}
+                  onValueChange={handleCountryChange}
+                >
+                  <SelectTrigger id="clinic_country_id">
+                    <SelectValue placeholder={t("countryPlaceholder")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {countries.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.flag_emoji ? `${c.flag_emoji} ` : ""}
+                        {locale === "ar" && c.name_ar ? c.name_ar : c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {fieldError(form.formState.errors.clinic?.country_id?.message)}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="clinic_currency_id">{t("currencyLabel")}</Label>
+                <Select
+                  value={form.watch("clinic.currency_id") || ""}
+                  onValueChange={(v) =>
+                    form.setValue("clinic.currency_id", v, {
+                      shouldValidate: true,
+                    })
+                  }
+                >
+                  <SelectTrigger id="clinic_currency_id">
+                    <SelectValue placeholder={t("currencyPlaceholder")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {currencies.map((cur) => {
+                      const labelName =
+                        locale === "ar" && cur.name_ar ? cur.name_ar : cur.name;
+                      const labelSymbol =
+                        locale === "ar" && cur.symbol_ar
+                          ? cur.symbol_ar
+                          : cur.symbol;
+                      return (
+                        <SelectItem key={cur.id} value={cur.id}>
+                          {cur.code} — {labelName} ({labelSymbol})
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {fieldError(form.formState.errors.clinic?.currency_id?.message)}
               </div>
             </div>
             <div className="space-y-2 md:max-w-[calc(50%-0.5rem)]">

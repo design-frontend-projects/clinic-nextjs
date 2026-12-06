@@ -57,7 +57,11 @@ describe("planToLegacyTier", () => {
 describe("createTenantSchema", () => {
   const valid = {
     owner: { full_name: "Jane Doe", email: "jane@clinic.com" },
-    clinic: { name: "Sunrise Clinic" },
+    clinic: {
+      name: "Sunrise Clinic",
+      country_id: "11111111-1111-4111-8111-111111111111",
+      currency_id: "22222222-2222-4222-8222-222222222222",
+    },
     plan_id: "9b2e6c1a-4f3d-4a2b-8c1d-2e3f4a5b6c7d",
     branch: {},
   };
@@ -93,8 +97,21 @@ describe("createTenantSchema", () => {
   it("rejects a too-short clinic name", () => {
     const result = createTenantSchema.safeParse({
       ...valid,
-      clinic: { name: "A" },
+      clinic: { ...valid.clinic, name: "A" },
     });
     expect(result.success).toBe(false);
+  });
+
+  it("requires valid UUIDs for clinic.country_id and clinic.currency_id", () => {
+    const missingCountry = createTenantSchema.safeParse({
+      ...valid,
+      clinic: { ...valid.clinic, country_id: "" },
+    });
+    const missingCurrency = createTenantSchema.safeParse({
+      ...valid,
+      clinic: { ...valid.clinic, currency_id: "" },
+    });
+    expect(missingCountry.success).toBe(false);
+    expect(missingCurrency.success).toBe(false);
   });
 });

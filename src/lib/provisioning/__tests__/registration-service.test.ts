@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPlanFindFirst, mockSpecialtyFindFirst, mockTransaction } = vi.hoisted(() => ({
+const {
+  mockPlanFindFirst,
+  mockSpecialtyFindFirst,
+  mockCountryFindFirst,
+  mockCurrencyFindFirst,
+  mockTransaction,
+} = vi.hoisted(() => ({
   mockPlanFindFirst: vi.fn(),
   mockSpecialtyFindFirst: vi.fn(),
+  mockCountryFindFirst: vi.fn(),
+  mockCurrencyFindFirst: vi.fn(),
   mockTransaction: vi.fn(),
 }));
 
@@ -13,6 +21,12 @@ vi.mock("@/lib/db/core-prisma", () => ({
     },
     specialties: {
       findFirst: (...args: unknown[]) => mockSpecialtyFindFirst(...args),
+    },
+    countries: {
+      findFirst: (...args: unknown[]) => mockCountryFindFirst(...args),
+    },
+    currencies: {
+      findFirst: (...args: unknown[]) => mockCurrencyFindFirst(...args),
     },
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
@@ -33,6 +47,8 @@ const REG_ID = "55555555-5555-4555-8555-555555555555";
 const SUB_ID = "66666666-6666-4666-8666-666666666666";
 const JOB_ID = "77777777-7777-4777-8777-777777777777";
 const ADMIN_ID = "88888888-8888-4888-8888-888888888888";
+const COUNTRY_ID = "99999999-9999-4999-8999-999999999999";
+const CURRENCY_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 describe("registration-service", () => {
   beforeEach(() => {
@@ -48,6 +64,8 @@ describe("registration-service", () => {
       currency: "USD",
       default_grace_days: 7,
     });
+    mockCountryFindFirst.mockResolvedValueOnce({ id: COUNTRY_ID });
+    mockCurrencyFindFirst.mockResolvedValueOnce({ id: CURRENCY_ID });
 
     const now = new Date("2026-06-01T00:00:00Z");
     const tx = {
@@ -113,6 +131,8 @@ describe("registration-service", () => {
       ownerEmail: "Owner@BlueCare.com",
       ownerName: "Dr. Sarah",
       clinicName: "BlueCare Clinic",
+      countryId: COUNTRY_ID,
+      currencyId: CURRENCY_ID,
       requestedPlanId: PLAN_ID,
     });
 
@@ -147,9 +167,22 @@ describe("registration-service", () => {
           status: "pending_approval",
           approval_status: "pending",
           provisioning_status: "not_started",
+          country_id: COUNTRY_ID,
+          default_currency_id: CURRENCY_ID,
         }),
       }),
     );
+    expect(tx.tenants.create.mock.calls[0][0].data).not.toHaveProperty("country");
+    expect(tx.tenant_registrations.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenant_id: TENANT_ID,
+          country_id: COUNTRY_ID,
+          default_currency_id: CURRENCY_ID,
+        }),
+      }),
+    );
+    expect(tx.tenant_registrations.create.mock.calls[0][0].data).not.toHaveProperty("country");
     expect(tx.tenant_memberships.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "invited", role: "owner" }),
@@ -174,6 +207,31 @@ describe("registration-service", () => {
       }),
     );
     expect(tx.platform_notifications.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("submitTenantRegistration rejects inactive or missing country/currency", async () => {
+    mockPlanFindFirst.mockResolvedValueOnce({
+      id: PLAN_ID,
+      name: "Pro Plan",
+      billing_period: "monthly",
+      price: 99,
+      currency: "USD",
+      default_grace_days: 7,
+    });
+    mockCountryFindFirst.mockResolvedValueOnce(null);
+    mockCurrencyFindFirst.mockResolvedValueOnce({ id: CURRENCY_ID });
+
+    await expect(
+      submitTenantRegistration({
+        authUserId: AUTH_USER_ID,
+        ownerEmail: "owner@bluecare.com",
+        ownerName: "Dr. Sarah",
+        clinicName: "BlueCare Clinic",
+        countryId: COUNTRY_ID,
+        currencyId: CURRENCY_ID,
+        requestedPlanId: PLAN_ID,
+      }),
+    ).rejects.toThrow("Selected country is not available.");
   });
 
   it("approveTenantRegistration locks schema name, upserts subscription, and queues initial_provision job", async () => {
@@ -266,6 +324,8 @@ describe("registration-service", () => {
       currency: "USD",
       default_grace_days: 7,
     });
+    mockCountryFindFirst.mockResolvedValueOnce({ id: COUNTRY_ID });
+    mockCurrencyFindFirst.mockResolvedValueOnce({ id: CURRENCY_ID });
 
     const tx = {
       users: {
@@ -307,6 +367,8 @@ describe("registration-service", () => {
       ownerEmail: "sara@alnoor.com",
       ownerPhone: "+201001234567",
       clinicName: "Al Noor Clinic",
+      countryId: COUNTRY_ID,
+      currencyId: CURRENCY_ID,
       planId: PLAN_ID,
       branchName: "Main Branch",
       specialtyIds: [],
@@ -329,6 +391,8 @@ describe("registration-service", () => {
           schema_name: "al_noor_a1b2c3d4_clinic_schema",
           status: "provisioning",
           approval_status: "approved",
+          country_id: COUNTRY_ID,
+          default_currency_id: CURRENCY_ID,
         }),
       }),
     );
@@ -337,6 +401,8 @@ describe("registration-service", () => {
         data: expect.objectContaining({
           tenant_id: TENANT_ID,
           schema_name: "al_noor_a1b2c3d4_clinic_schema",
+          country_id: COUNTRY_ID,
+          default_currency_id: CURRENCY_ID,
         }),
       }),
     );

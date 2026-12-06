@@ -11,6 +11,7 @@ import {
   getInsuranceDeductionPreview,
   updateInvoiceItems,
 } from "@/app/actions/billing";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   BILLING_ITEM_CATEGORIES,
   type BillingCatalogItemRow,
@@ -89,6 +90,7 @@ function EditInvoiceDialogBody({
 }) {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
+  const { formatMoney } = useTenantCurrency();
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
 
@@ -253,8 +255,8 @@ function EditInvoiceDialogBody({
                                 : `${catItem.name_en} (${catItem.name_ar})`;
                             return (
                               <SelectItem key={catItem.id} value={catItem.id}>
-                                {displayName} — $
-                                {Number(catItem.price).toFixed(2)} [
+                                {displayName} —{" "}
+                                {formatMoney(Number(catItem.price))} [
                                 {t(`categories.${catItem.category}`)}]
                               </SelectItem>
                             );
@@ -326,7 +328,7 @@ function EditInvoiceDialogBody({
                         variant="outline"
                         className="min-w-[72px] justify-center font-mono text-xs"
                       >
-                        ${lineSubtotal.toFixed(2)}
+                        {formatMoney(lineSubtotal)}
                       </Badge>
                       <Button
                         variant="ghost"
@@ -380,7 +382,7 @@ function EditInvoiceDialogBody({
                       variant="secondary"
                       className="text-[11px] font-normal"
                     >
-                      {b.bucket}: −${b.deduction.toFixed(2)}
+                      {b.bucket}: −{formatMoney(b.deduction)}
                     </Badge>
                   ))}
                 </div>
@@ -392,19 +394,19 @@ function EditInvoiceDialogBody({
         <div className="space-y-1 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">{t("dialog.total")}</span>
-            <span className="font-medium">${gross.toFixed(2)}</span>
+            <span className="font-medium">{formatMoney(gross)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">
               {t("dialog.insuranceDeduction")}
             </span>
             <span className="font-medium text-emerald-600">
-              −${deduction.toFixed(2)}
+              −{formatMoney(deduction)}
             </span>
           </div>
           <div className="flex justify-between text-base font-semibold">
             <span>{t("table.patientPays")}</span>
-            <span>${net.toFixed(2)}</span>
+            <span>{formatMoney(net)}</span>
           </div>
         </div>
 

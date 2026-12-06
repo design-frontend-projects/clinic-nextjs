@@ -70,6 +70,8 @@ export type SignUpActionErrorKey =
   | TenantEmailConflictErrorKey
   | "errors.planUnavailable"
   | "errors.specialtyUnavailable"
+  | "errors.countryUnavailable"
+  | "errors.currencyUnavailable"
   | "errors.createAccountFailed"
   | "errors.authServiceError"
   | "errors.submitFailed"
@@ -98,6 +100,8 @@ export const ALL_SIGN_UP_ERROR_KEYS: readonly SignUpErrorKey[] = [
   "errors.emailConflictExists",
   "errors.planUnavailable",
   "errors.specialtyUnavailable",
+  "errors.countryUnavailable",
+  "errors.currencyUnavailable",
   "errors.createAccountFailed",
   "errors.authServiceError",
   "errors.submitFailed",
@@ -182,6 +186,12 @@ export function mapSignUpErrorKey(
   }
   if (lower.includes("selected clinic specialty is not available")) {
     return "errors.specialtyUnavailable";
+  }
+  if (lower.includes("selected country is not available")) {
+    return "errors.countryUnavailable";
+  }
+  if (lower.includes("selected currency is not available")) {
+    return "errors.currencyUnavailable";
   }
   if (lower.includes("already pending review")) {
     return "errors.emailConflictPending";

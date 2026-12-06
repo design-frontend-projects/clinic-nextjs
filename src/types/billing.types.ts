@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TenantCurrencyInfo } from "@/lib/currency";
 
 export const billingItemCategoryEnum = z.enum([
   "consultation",
@@ -156,6 +157,7 @@ export type InvoiceDetails = {
   net_amount: number;
   paid_amount: number;
   created_at: string;
+  currency: TenantCurrencyInfo;
   clinic: {
     name: string;
     email: string | null;

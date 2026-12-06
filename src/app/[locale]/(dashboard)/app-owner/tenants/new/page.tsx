@@ -1,6 +1,7 @@
 import { requireAppOwner } from "@/lib/app-owner-auth";
 import { getSubscriptionPlans } from "@/app/actions/app-owner/plans";
 import { getActiveSpecialties } from "@/app/actions/specialties";
+import { getPublicCountries, getPublicCurrencies } from "@/lib/public-data";
 import { AppOwnerPageHeader } from "@/components/app-owner/app-owner-page-header";
 import { TenantCreateForm } from "@/components/app-owner/tenant-create-form";
 import type { PlanOption } from "@/types/tenant-creation.types";
@@ -9,11 +10,13 @@ import { getTranslations } from "next-intl/server";
 
 export default async function NewTenantPage() {
   await requireAppOwner();
-  const [t, tCommon, plans, specialties] = await Promise.all([
+  const [t, tCommon, plans, specialties, countries, currencies] = await Promise.all([
     getTranslations("appOwner.tenants"),
     getTranslations("appOwner.common"),
     getSubscriptionPlans(),
     getActiveSpecialties(),
+    getPublicCountries(),
+    getPublicCurrencies(),
   ]);
 
   // Slim, serializable plan options (Prisma Decimal doesn't cross to clients).
@@ -35,7 +38,12 @@ export default async function NewTenantPage() {
         title={t("newTenantTitle")}
         description={t("newTenantSubtitle")}
       />
-      <TenantCreateForm plans={planOptions} specialties={specialties} />
+      <TenantCreateForm
+        plans={planOptions}
+        specialties={specialties}
+        countries={countries}
+        currencies={currencies}
+      />
     </div>
   );
 }

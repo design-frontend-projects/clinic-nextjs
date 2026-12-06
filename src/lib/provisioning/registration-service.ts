@@ -23,7 +23,8 @@ export const submitTenantRegistrationSchema = z.object({
   registrationNumber: z.string().trim().max(80).optional().nullable(),
   clinicEmail: z.string().trim().email().optional().nullable(),
   clinicPhone: z.string().trim().max(40).optional().nullable(),
-  country: z.string().trim().max(64).optional().nullable(),
+  countryId: z.string().uuid(),
+  currencyId: z.string().uuid(),
   address: z.string().trim().max(500).optional().nullable(),
   requestedPlanId: z.string().uuid(),
   specialtyId: z.string().uuid().optional().nullable(),
@@ -87,6 +88,8 @@ export const createDirectTenantSchema = z.object({
   registrationNumber: z.string().trim().max(80).optional().nullable(),
   clinicEmail: z.string().trim().email().optional().nullable(),
   clinicPhone: z.string().trim().max(40).optional().nullable(),
+  countryId: z.string().uuid(),
+  currencyId: z.string().uuid(),
   specialtyId: z.string().uuid().optional().nullable(),
   planId: z.string().uuid(),
   branchName: z.string().trim().max(160).optional().nullable(),
@@ -139,7 +142,7 @@ export async function submitTenantRegistration(
   const input = submitTenantRegistrationSchema.parse(rawInput);
   const normalizedEmail = input.ownerEmail.toLowerCase();
 
-  const [plan, specialty] = await Promise.all([
+  const [plan, specialty, country, currency] = await Promise.all([
     prismaCore.subscription_plans.findFirst({
       where: {
         id: input.requestedPlanId,
@@ -162,12 +165,26 @@ export async function submitTenantRegistration(
           select: { id: true, name: true },
         })
       : Promise.resolve(null),
+    prismaCore.countries.findFirst({
+      where: { id: input.countryId, is_active: true, deleted_at: null },
+      select: { id: true },
+    }),
+    prismaCore.currencies.findFirst({
+      where: { id: input.currencyId, is_active: true, deleted_at: null },
+      select: { id: true },
+    }),
   ]);
   if (!plan) {
     throw new Error("Requested subscription plan is not available.");
   }
   if (input.specialtyId && !specialty) {
     throw new Error("Selected clinic specialty is not available.");
+  }
+  if (!country) {
+    throw new Error("Selected country is not available.");
+  }
+  if (!currency) {
+    throw new Error("Selected currency is not available.");
   }
 
   return prismaCore.$transaction(async (tx) => {
@@ -236,7 +253,8 @@ export async function submitTenantRegistration(
         subscription_status: "pending_approval",
         contact_email: input.clinicEmail || normalizedEmail,
         contact_phone: input.clinicPhone || input.ownerPhone || null,
-        country: input.country ?? null,
+        country_id: country.id,
+        default_currency_id: currency.id,
         address: input.address ?? null,
         business_info: businessInfoJson,
         created_by: coreUser.id,
@@ -255,7 +273,8 @@ export async function submitTenantRegistration(
         applicant_phone: input.ownerPhone ?? null,
         clinic_name: input.clinicName,
         registration_number: input.registrationNumber ?? null,
-        country: input.country ?? null,
+        country_id: country.id,
+        default_currency_id: currency.id,
         address: input.address ?? null,
         business_info: businessInfoJson,
       },
@@ -331,6 +350,8 @@ export async function submitTenantRegistration(
           request_ref: requestRef,
           clinic_name: input.clinicName,
           requested_plan_id: plan.id,
+          country_id: country.id,
+          default_currency_id: currency.id,
         },
       },
     });
@@ -902,15 +923,31 @@ export async function createDirectTenantInCore(
   const input = createDirectTenantSchema.parse(rawInput);
   const normalizedEmail = input.ownerEmail.toLowerCase();
 
-  const plan = await prismaCore.subscription_plans.findFirst({
-    where: {
-      id: input.planId,
-      status: "active",
-      deleted_at: null,
-    },
-  });
+  const [plan, country, currency] = await Promise.all([
+    prismaCore.subscription_plans.findFirst({
+      where: {
+        id: input.planId,
+        status: "active",
+        deleted_at: null,
+      },
+    }),
+    prismaCore.countries.findFirst({
+      where: { id: input.countryId, is_active: true, deleted_at: null },
+      select: { id: true },
+    }),
+    prismaCore.currencies.findFirst({
+      where: { id: input.currencyId, is_active: true, deleted_at: null },
+      select: { id: true },
+    }),
+  ]);
   if (!plan) {
     throw new Error("Selected plan is not available.");
+  }
+  if (!country) {
+    throw new Error("Selected country is not available.");
+  }
+  if (!currency) {
+    throw new Error("Selected currency is not available.");
   }
 
   return prismaCore.$transaction(async (tx) => {
@@ -986,6 +1023,8 @@ export async function createDirectTenantInCore(
         approved_at: now,
         contact_email: input.clinicEmail || normalizedEmail,
         contact_phone: input.clinicPhone || input.ownerPhone || null,
+        country_id: country.id,
+        default_currency_id: currency.id,
         address: input.branchAddress || null,
         business_info: businessInfo as Prisma.InputJsonValue,
         created_by: input.actorUserId ?? coreUser.id,
@@ -1005,6 +1044,8 @@ export async function createDirectTenantInCore(
         applicant_phone: input.ownerPhone ?? null,
         clinic_name: input.clinicName,
         registration_number: input.registrationNumber ?? null,
+        country_id: country.id,
+        default_currency_id: currency.id,
         address: input.branchAddress ?? null,
         business_info: businessInfo as Prisma.InputJsonValue,
         reviewed_by: input.actorUserId ?? null,

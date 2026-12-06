@@ -6,6 +6,7 @@ import { History, Loader2, User } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { getInvoiceHistory } from "@/app/actions/billing";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import type {
   InvoiceHistorySnapshot,
   PaymentMethod,
@@ -31,10 +32,12 @@ function SnapshotCard({
   label,
   snapshot,
   t,
+  formatMoney,
 }: {
   label: string;
   snapshot: InvoiceHistorySnapshot;
   t: ReturnType<typeof useTranslations<"admin.billing">>;
+  formatMoney: (amount: number) => string;
 }) {
   return (
     <div className="rounded-lg border border-border/50 bg-muted/25 p-3 space-y-2 text-xs">
@@ -50,23 +53,23 @@ function SnapshotCard({
       <div className="space-y-1">
         <div className="flex justify-between">
           <span className="text-muted-foreground">{t("history.grossLabel")}</span>
-          <span className="font-medium">${snapshot.total_amount.toFixed(2)}</span>
+          <span className="font-medium">{formatMoney(snapshot.total_amount)}</span>
         </div>
         {snapshot.insurance_deduction > 0 && (
           <div className="flex justify-between text-emerald-600">
             <span>{t("history.insuranceLabel")}</span>
             <span className="font-medium">
-              −${snapshot.insurance_deduction.toFixed(2)}
+              −{formatMoney(snapshot.insurance_deduction)}
             </span>
           </div>
         )}
         <div className="flex justify-between">
           <span className="text-muted-foreground">{t("history.netLabel")}</span>
-          <span className="font-semibold">${snapshot.net_amount.toFixed(2)}</span>
+          <span className="font-semibold">{formatMoney(snapshot.net_amount)}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-muted-foreground">{t("history.paidLabel")}</span>
-          <span className="font-semibold">${snapshot.paid_amount.toFixed(2)}</span>
+          <span className="font-semibold">{formatMoney(snapshot.paid_amount)}</span>
         </div>
       </div>
 
@@ -79,10 +82,10 @@ function SnapshotCard({
             {snapshot.items.map((item, idx) => (
               <li key={idx} className="flex items-center justify-between gap-2">
                 <span className="truncate">
-                  {item.description} ({item.quantity} × ${item.unit_price.toFixed(2)})
+                  {item.description} ({item.quantity} × {formatMoney(item.unit_price)})
                 </span>
                 <span className="font-mono shrink-0">
-                  ${item.total_price.toFixed(2)}
+                  {formatMoney(item.total_price)}
                 </span>
               </li>
             ))}
@@ -100,6 +103,7 @@ export function InvoiceHistoryDialog({
   onOpenChange,
 }: InvoiceHistoryDialogProps) {
   const t = useTranslations("admin.billing");
+  const { formatMoney } = useTenantCurrency();
 
   const { data: entries = [], isLoading } = useQuery({
     queryKey: ["invoice-history", invoiceId],
@@ -228,6 +232,7 @@ export function InvoiceHistoryDialog({
                             label={t("history.beforeLabel")}
                             snapshot={entry.previous_data}
                             t={t}
+                            formatMoney={formatMoney}
                           />
                         )}
                         {entry.new_data && (
@@ -235,6 +240,7 @@ export function InvoiceHistoryDialog({
                             label={t("history.afterLabel")}
                             snapshot={entry.new_data}
                             t={t}
+                            formatMoney={formatMoney}
                           />
                         )}
                       </div>

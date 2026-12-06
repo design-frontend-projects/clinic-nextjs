@@ -65,8 +65,10 @@ import {
 } from "@/lib/invoice-permissions";
 import {
   createInvoice,
+  getInvoiceDetails,
   getInvoiceHistory,
   markInvoiceAsPaid,
+  sendInvoiceEmail,
   updateInvoiceItems,
 } from "@/app/actions/billing";
 
@@ -730,5 +732,74 @@ describe("appointment invoice deduplication", () => {
       expect(res).toMatchObject({ success: true, gross: 150, net: 150 });
     }
     expect(txMock.invoices.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("includes tenant currency in getInvoiceDetails and formats email receipts with it", async () => {
+    const egpCurrency = {
+      id: "cur-egp",
+      code: "EGP",
+      name: "Egyptian Pound",
+      name_ar: "الجنيه المصري",
+      symbol: "EGP",
+      symbol_ar: "ج.م",
+      symbol_position: "after" as const,
+      decimal_digits: 2,
+      thousands_separator: ",",
+      decimal_separator: ".",
+    };
+
+    mockTenant.mockResolvedValue({
+      ...makeTenant(DOCTOR_CREATOR, "doctor"),
+      currency: egpCurrency,
+    });
+
+    prismaMock.invoices.findFirst.mockResolvedValue({
+      id: INVOICE_ID,
+      clinic_id: CLINIC_ID,
+      invoice_number: "INV-00010",
+      invoice_type: "visit",
+      status: "issued",
+      total_amount: 500,
+      created_at: new Date("2026-06-01T00:00:00Z"),
+      clinics: { name: "Nile Clinic", email: "hi@nile.eg", phone: "+201000" },
+      patients: {
+        id: PATIENT_ID,
+        first_name: "Ali",
+        last_name: "Hassan",
+        phone: "+201001112233",
+        email: "ali@example.com",
+        address: "Cairo",
+      },
+      invoice_items: [
+        {
+          id: "item-1",
+          catalog_item_id: null,
+          category: "consultation",
+          description: "Consultation",
+          quantity: 1,
+          unit_price: 500,
+          total_price: 500,
+        },
+      ],
+      payments: [],
+      insurance_claims: [],
+    });
+
+    const details = await getInvoiceDetails(INVOICE_ID);
+    expect(details?.currency).toEqual(egpCurrency);
+
+    const enMail = await sendInvoiceEmail(INVOICE_ID, "en");
+    expect(enMail).toMatchObject({ success: true, mode: "fallback" });
+    if ("fallbackUrl" in enMail && enMail.fallbackUrl) {
+      expect(decodeURIComponent(enMail.fallbackUrl)).toContain("500.00 EGP");
+      expect(decodeURIComponent(enMail.fallbackUrl)).not.toContain("$500.00");
+    }
+
+    const arMail = await sendInvoiceEmail(INVOICE_ID, "ar");
+    expect(arMail).toMatchObject({ success: true, mode: "fallback" });
+    if ("fallbackUrl" in arMail && arMail.fallbackUrl) {
+      expect(decodeURIComponent(arMail.fallbackUrl)).toContain("500.00 ج.م");
+      expect(decodeURIComponent(arMail.fallbackUrl)).not.toContain("$500.00");
+    }
   });
 });

@@ -40,6 +40,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 
 interface PatientInsuranceDialogProps {
   patientId: string;
@@ -51,9 +52,10 @@ interface PatientInsuranceDialogProps {
 /** Deduction rule + remaining visits, rendered inline on a policy row. */
 export function PolicySummary({ policy }: { policy: PatientInsuranceRow }) {
   const t = useTranslations("insurance.patientDialog");
+  const { formatMoney } = useTenantCurrency();
   const rule =
     policy.deduction_type === "fixed"
-      ? t("perVisit", { amount: policy.deduction_value.toFixed(2) })
+      ? t("perVisit", { amount: formatMoney(policy.deduction_value) })
       : t("percentOfInvoice", { percent: policy.deduction_value });
   const visits =
     policy.remaining_visits === null
@@ -66,13 +68,13 @@ export function PolicySummary({ policy }: { policy: PatientInsuranceRow }) {
     <span className="text-xs text-muted-foreground">
       {rule}
       {policy.consultation_deduction_value !== null
-        ? ` · ${t("shortConsult", { value: (policy.consultation_deduction_type ?? policy.deduction_type) === "fixed" ? `$${policy.consultation_deduction_value.toFixed(2)}` : `${policy.consultation_deduction_value}%` })}`
+        ? ` · ${t("shortConsult", { value: (policy.consultation_deduction_type ?? policy.deduction_type) === "fixed" ? formatMoney(policy.consultation_deduction_value) : `${policy.consultation_deduction_value}%` })}`
         : ""}
       {policy.lab_deduction_value !== null
-        ? ` · ${t("shortLab", { value: (policy.lab_deduction_type ?? policy.deduction_type) === "fixed" ? `$${policy.lab_deduction_value.toFixed(2)}` : `${policy.lab_deduction_value}%` })}`
+        ? ` · ${t("shortLab", { value: (policy.lab_deduction_type ?? policy.deduction_type) === "fixed" ? formatMoney(policy.lab_deduction_value) : `${policy.lab_deduction_value}%` })}`
         : ""}
       {policy.pharmacy_deduction_value !== null
-        ? ` · ${t("shortPharm", { value: (policy.pharmacy_deduction_type ?? policy.deduction_type) === "fixed" ? `$${policy.pharmacy_deduction_value.toFixed(2)}` : `${policy.pharmacy_deduction_value}%` })}`
+        ? ` · ${t("shortPharm", { value: (policy.pharmacy_deduction_type ?? policy.deduction_type) === "fixed" ? formatMoney(policy.pharmacy_deduction_value) : `${policy.pharmacy_deduction_value}%` })}`
         : ""}{" "}
       · {visits}
     </span>

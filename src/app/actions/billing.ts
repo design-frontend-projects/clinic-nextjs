@@ -11,6 +11,10 @@ import {
 } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import {
+  DEFAULT_TENANT_CURRENCY,
+  formatTenantCurrency,
+} from "@/lib/currency";
+import {
   canEditInvoice,
   isBillingRole,
 } from "@/lib/invoice-permissions";
@@ -1135,6 +1139,7 @@ export async function getInvoiceDetails(
     net_amount: net,
     paid_amount: paid,
     created_at: invoice.created_at.toISOString(),
+    currency: tenant.currency ?? DEFAULT_TENANT_CURRENCY,
     clinic: {
       name: invoice.clinics.name,
       email: invoice.clinics.email,
@@ -1174,6 +1179,8 @@ function formatInvoiceTextMessage(
   locale: string = "en",
 ): string {
   const isAr = locale === "ar";
+  const fmt = (amount: number) =>
+    formatTenantCurrency(amount, details.currency, locale);
   const patientName = details.patient
     ? `${details.patient.first_name || ""} ${details.patient.last_name || ""}`.trim()
     : isAr
@@ -1186,7 +1193,7 @@ function formatInvoiceTextMessage(
   const itemLines = details.items
     .map(
       (item, idx) =>
-        `${idx + 1}. ${item.description} (${item.quantity} × $${item.unit_price.toFixed(2)}) = $${item.total_price.toFixed(2)}`,
+        `${idx + 1}. ${item.description} (${item.quantity} × ${fmt(item.unit_price)}) = ${fmt(item.total_price)}`,
     )
     .join("\n");
 
@@ -1200,13 +1207,13 @@ function formatInvoiceTextMessage(
       `*البنود:*`,
       itemLines,
       `---`,
-      `الإجمالي: $${details.total_amount.toFixed(2)}`,
+      `الإجمالي: ${fmt(details.total_amount)}`,
       ...(details.insurance_deduction > 0
         ? [
-            `خصم التأمين${details.insurance_provider_name ? ` (${details.insurance_provider_name})` : ""}: -$${details.insurance_deduction.toFixed(2)}`,
+            `خصم التأمين${details.insurance_provider_name ? ` (${details.insurance_provider_name})` : ""}: -${fmt(details.insurance_deduction)}`,
           ]
         : []),
-      `*المبلغ المطلوب دفعه: $${details.net_amount.toFixed(2)}*`,
+      `*المبلغ المطلوب دفعه: ${fmt(details.net_amount)}*`,
     ].join("\n");
   }
 
@@ -1219,13 +1226,13 @@ function formatInvoiceTextMessage(
     `*Items:*`,
     itemLines,
     `---`,
-    `Gross Total: $${details.total_amount.toFixed(2)}`,
+    `Gross Total: ${fmt(details.total_amount)}`,
     ...(details.insurance_deduction > 0
       ? [
-          `Insurance Deduction${details.insurance_provider_name ? ` (${details.insurance_provider_name})` : ""}: -$${details.insurance_deduction.toFixed(2)}`,
+          `Insurance Deduction${details.insurance_provider_name ? ` (${details.insurance_provider_name})` : ""}: -${fmt(details.insurance_deduction)}`,
         ]
       : []),
-    `*Net Payable: $${details.net_amount.toFixed(2)}*`,
+    `*Net Payable: ${fmt(details.net_amount)}*`,
   ].join("\n");
 }
 

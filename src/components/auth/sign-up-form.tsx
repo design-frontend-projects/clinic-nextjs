@@ -15,6 +15,8 @@ import {
   requestTenantAccountAction,
 } from "@/app/actions/auth";
 import {
+  getPublicCountriesAction,
+  getPublicCurrenciesAction,
   getPublicPlansAction,
   getPublicSpecialtiesAction,
 } from "@/app/actions/public";
@@ -118,6 +120,8 @@ export function SignUpForm({ planId }: { planId?: string }) {
         clinicEmailInvalid: t("validation.clinicEmailInvalid"),
         clinicEmailMax: t("validation.clinicEmailMax"),
         clinicPhoneInvalid: t("validation.clinicPhoneInvalid"),
+        countryRequired: t("validation.countryRequired"),
+        currencyRequired: t("validation.currencyRequired"),
         specialtyRequired: t("validation.specialtyRequired"),
         planRequired: t("validation.planRequired"),
       }),
@@ -133,6 +137,18 @@ export function SignUpForm({ planId }: { planId?: string }) {
   const { data: specialties = [], isLoading: specialtiesLoading } = useQuery({
     queryKey: ["public-specialties"],
     queryFn: () => getPublicSpecialtiesAction(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: countries = [], isLoading: countriesLoading } = useQuery({
+    queryKey: ["public-countries"],
+    queryFn: () => getPublicCountriesAction(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: currencies = [], isLoading: currenciesLoading } = useQuery({
+    queryKey: ["public-currencies"],
+    queryFn: () => getPublicCurrenciesAction(),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -158,6 +174,8 @@ export function SignUpForm({ planId }: { planId?: string }) {
       registrationNumber: "",
       clinicEmail: "",
       clinicPhone: "",
+      countryId: "",
+      currencyId: "",
       specialtyId: "",
       planId: planId ?? "",
     },
@@ -199,6 +217,21 @@ export function SignUpForm({ planId }: { planId?: string }) {
 
   const selectedPlanId = watch("planId");
   const selectedSpecialtyId = watch("specialtyId");
+  const selectedCountryId = watch("countryId");
+  const selectedCurrencyId = watch("currencyId");
+
+  const handleCountryChange = (nextCountryId: string) => {
+    setValue("countryId", nextCountryId, { shouldValidate: true });
+    const matchedCountry = countries.find((c) => c.id === nextCountryId);
+    if (
+      matchedCountry?.default_currency_id &&
+      currencies.some((cur) => cur.id === matchedCountry.default_currency_id)
+    ) {
+      setValue("currencyId", matchedCountry.default_currency_id, {
+        shouldValidate: true,
+      });
+    }
+  };
 
   useEffect(() => {
     if (plansLoading || plans.length === 0) return;
@@ -614,6 +647,92 @@ export function SignUpForm({ planId }: { planId?: string }) {
           </div>
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="countryId">{t("countryLabel")}</Label>
+            {countriesLoading ? (
+              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{t("loadingCountries")}</span>
+              </div>
+            ) : (
+              <Select
+                value={selectedCountryId}
+                onValueChange={handleCountryChange}
+              >
+                <SelectTrigger
+                  id="countryId"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.countryId)}
+                >
+                  <SelectValue placeholder={t("countryPlaceholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {countries.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.flag_emoji ? `${c.flag_emoji} ` : ""}
+                      {locale === "ar" && c.name_ar ? c.name_ar : c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {errors.countryId && (
+              <p className="text-xs text-destructive">
+                {errors.countryId.message}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="currencyId">{t("currencyLabel")}</Label>
+            {currenciesLoading ? (
+              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{t("loadingCurrencies")}</span>
+              </div>
+            ) : (
+              <Select
+                value={selectedCurrencyId}
+                onValueChange={(val) =>
+                  setValue("currencyId", val, { shouldValidate: true })
+                }
+              >
+                <SelectTrigger
+                  id="currencyId"
+                  className="w-full"
+                  aria-invalid={Boolean(errors.currencyId)}
+                >
+                  <SelectValue placeholder={t("currencyPlaceholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {currencies.map((cur) => {
+                    const labelName =
+                      locale === "ar" && cur.name_ar ? cur.name_ar : cur.name;
+                    const labelSymbol =
+                      locale === "ar" && cur.symbol_ar
+                        ? cur.symbol_ar
+                        : cur.symbol;
+                    return (
+                      <SelectItem key={cur.id} value={cur.id}>
+                        {cur.code} — {labelName} ({labelSymbol})
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {t("currencyAutoSelectedHint")}
+            </p>
+            {errors.currencyId && (
+              <p className="text-xs text-destructive">
+                {errors.currencyId.message}
+              </p>
+            )}
+          </div>
+        </div>
+
         <div className="space-y-2">
           <Label htmlFor="specialtyId">{t("specialtyLabel")}</Label>
           {specialtiesLoading ? (
@@ -745,6 +864,8 @@ export function SignUpForm({ planId }: { planId?: string }) {
         disabled={
           isLoading ||
           plansLoading ||
+          countriesLoading ||
+          currenciesLoading ||
           plans.length === 0 ||
           emailCheck.status === "checking" ||
           emailCheck.status === "taken"

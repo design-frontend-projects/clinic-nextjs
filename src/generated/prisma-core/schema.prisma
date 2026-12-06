@@ -431,10 +431,9 @@ model tenants {
   schema_version          String?                        @db.VarChar(64)
   contact_email           String?
   contact_phone           String?
-  country                 String?                        @db.VarChar(64)
-  country_id              String?                        @db.Uuid
+  country_id              String                         @db.Uuid
   city_id                 String?                        @db.Uuid
-  default_currency_id     String?                        @db.Uuid
+  default_currency_id     String                         @db.Uuid
   address                 String?
   business_info           Json?
   suspension_reason       String?
@@ -446,9 +445,9 @@ model tenants {
   created_by              String?                        @db.Uuid
   updated_at              DateTime                       @default(now()) @updatedAt @db.Timestamptz(6)
   owner                   users                          @relation("tenant_owner", fields: [owner_user_id], references: [id], onDelete: Restrict)
-  country_ref             countries?                     @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  country_ref             countries                      @relation(fields: [country_id], references: [id], onDelete: Restrict)
   city_ref                cities?                        @relation(fields: [city_id], references: [id], onDelete: SetNull)
-  default_currency        currencies?                    @relation("tenant_default_currency", fields: [default_currency_id], references: [id], onDelete: SetNull)
+  default_currency        currencies                     @relation("tenant_default_currency", fields: [default_currency_id], references: [id], onDelete: Restrict)
   registration            tenant_registrations?
   memberships             tenant_memberships[]
   onboarding_history      tenant_onboarding_history[]
@@ -485,9 +484,9 @@ model tenant_registrations {
   applicant_phone         String?
   clinic_name             String
   registration_number     String?
-  country                 String?            @db.VarChar(64)
-  country_id              String?            @db.Uuid
+  country_id              String             @db.Uuid
   city_id                 String?            @db.Uuid
+  default_currency_id     String             @db.Uuid
   address                 String?
   business_info           Json?
   additional_info_request String?
@@ -500,13 +499,15 @@ model tenant_registrations {
   tenant                  tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
   requested_plan          subscription_plans @relation(fields: [requested_plan_id], references: [id], onDelete: Restrict)
   reviewer                users?             @relation("registration_reviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
-  country_ref             countries?         @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  country_ref             countries          @relation(fields: [country_id], references: [id], onDelete: Restrict)
   city_ref                cities?            @relation(fields: [city_id], references: [id], onDelete: SetNull)
+  default_currency        currencies         @relation("registration_default_currency", fields: [default_currency_id], references: [id], onDelete: Restrict)
 
   @@index([applicant_email])
   @@index([requested_plan_id])
   @@index([country_id])
   @@index([city_id])
+  @@index([default_currency_id])
   @@schema("clinic_core")
 }
 
@@ -952,6 +953,7 @@ model currencies {
   updated_by              String?                   @db.Uuid
   countries               countries[]
   tenants_default         tenants[]                 @relation("tenant_default_currency")
+  tenant_registrations    tenant_registrations[]    @relation("registration_default_currency")
   subscription_plans      subscription_plans[]
   tenant_subscriptions    tenant_subscriptions[]
   billing_invoices        billing_invoices[]

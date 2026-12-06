@@ -15,6 +15,7 @@ import {
   toggleBillingCatalogItemStatus,
   updateBillingCatalogItem,
 } from "@/app/actions/billing";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   BILLING_ITEM_CATEGORIES,
   billingCatalogItemSchema,
@@ -57,6 +58,7 @@ const emptyCatalogForm: BillingCatalogItemData = {
 export function BillingCatalogTab() {
   const t = useTranslations("admin.billing");
   const locale = useLocale();
+  const { formatMoney, symbol } = useTenantCurrency();
   const queryClient = useQueryClient();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -172,7 +174,7 @@ export function BillingCatalogTab() {
       header: t("catalog.colPrice"),
       cell: ({ row }) => (
         <span className="font-semibold">
-          ${Number(row.original.price).toFixed(2)}
+          {formatMoney(Number(row.original.price))}
         </span>
       ),
     },
@@ -303,7 +305,9 @@ export function BillingCatalogTab() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="price">{t("catalog.priceLabel")} ($) *</Label>
+                <Label htmlFor="price">
+                  {t("catalog.priceLabel")} ({symbol}) *
+                </Label>
                 <Input
                   id="price"
                   type="number"

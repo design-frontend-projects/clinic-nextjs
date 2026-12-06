@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { markInvoiceAsPaid } from "@/app/actions/billing";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   PAYMENT_METHODS,
   type PaymentMethod,
@@ -55,6 +56,7 @@ function MarkPaidDialogContent({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations("admin.billing");
+  const { formatMoney } = useTenantCurrency();
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
 
@@ -116,13 +118,13 @@ function MarkPaidDialogContent({
             <span className="text-muted-foreground">
               {t("markPaid.grossTotal")}
             </span>
-            <span className="font-medium">${invoice.gross.toFixed(2)}</span>
+            <span className="font-medium">{formatMoney(invoice.gross)}</span>
           </div>
           {invoice.insurance_deduction > 0 && (
             <div className="flex justify-between text-emerald-600">
               <span>{t("markPaid.insuranceDeduction")}</span>
               <span className="font-medium">
-                −${invoice.insurance_deduction.toFixed(2)}
+                −{formatMoney(invoice.insurance_deduction)}
               </span>
             </div>
           )}
@@ -131,7 +133,7 @@ function MarkPaidDialogContent({
               {t("markPaid.netPayable")}
             </span>
             <span className="font-medium">
-              ${invoice.net_amount.toFixed(2)}
+              {formatMoney(invoice.net_amount)}
             </span>
           </div>
           {invoice.already_paid > 0 && (
@@ -140,7 +142,7 @@ function MarkPaidDialogContent({
                 {t("markPaid.alreadyPaid")}
               </span>
               <span className="font-medium">
-                ${invoice.already_paid.toFixed(2)}
+                {formatMoney(invoice.already_paid)}
               </span>
             </div>
           )}
@@ -148,7 +150,7 @@ function MarkPaidDialogContent({
           <div className="flex justify-between text-base font-bold pt-1">
             <span>{t("markPaid.amountToCollect")}</span>
             <span className="text-emerald-600">
-              ${amountToCollect.toFixed(2)}
+              {formatMoney(amountToCollect)}
             </span>
           </div>
         </div>

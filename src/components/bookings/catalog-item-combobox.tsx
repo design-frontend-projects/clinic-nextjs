@@ -5,6 +5,7 @@ import { Check, ChevronsUpDown, Tag, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { cn } from "@/lib/utils";
+import { useTenantCurrency } from "@/hooks/use-tenant-currency";
 import {
   BILLING_ITEM_CATEGORIES,
   type BillingItemCategory,
@@ -49,6 +50,7 @@ export function CatalogItemCombobox({
   const t = useTranslations("pages.booking");
   const tCat = useTranslations("admin.billing.categories");
   const locale = useLocale();
+  const { formatMoney } = useTenantCurrency();
 
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -141,7 +143,7 @@ export function CatalogItemCombobox({
                   dir="ltr"
                   className="ms-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
                 >
-                  ${selectedItem.price.toFixed(2)}
+                  {formatMoney(selectedItem.price)}
                 </span>
               </span>
             ) : (
@@ -256,7 +258,7 @@ export function CatalogItemCombobox({
                         dir="ltr"
                         className="shrink-0 font-mono text-xs font-medium text-foreground tabular-nums"
                       >
-                        ${item.price.toFixed(2)}
+                        {formatMoney(item.price)}
                       </span>
                     </CommandItem>
                   );

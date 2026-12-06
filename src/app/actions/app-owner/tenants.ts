@@ -227,12 +227,28 @@ export async function createTenant(
       return { error: emailCheck.message };
     }
 
-    const plan = await prismaCore.subscription_plans.findFirst({
-      where: { id: input.plan_id, status: "active", deleted_at: null },
-      select: { id: true },
-    });
+    const [plan, country, currency] = await Promise.all([
+      prismaCore.subscription_plans.findFirst({
+        where: { id: input.plan_id, status: "active", deleted_at: null },
+        select: { id: true },
+      }),
+      prismaCore.countries.findFirst({
+        where: { id: input.clinic.country_id, is_active: true, deleted_at: null },
+        select: { id: true },
+      }),
+      prismaCore.currencies.findFirst({
+        where: { id: input.clinic.currency_id, is_active: true, deleted_at: null },
+        select: { id: true },
+      }),
+    ]);
     if (!plan) {
       return { error: "Selected plan is not available." };
+    }
+    if (!country) {
+      return { error: "Selected country is not available." };
+    }
+    if (!currency) {
+      return { error: "Selected currency is not available." };
     }
     planId = plan.id;
 
@@ -278,6 +294,8 @@ export async function createTenant(
       registrationNumber: input.clinic.registration_number || null,
       clinicEmail: input.clinic.email || null,
       clinicPhone: input.clinic.phone || null,
+      countryId: input.clinic.country_id,
+      currencyId: input.clinic.currency_id,
       specialtyId: input.clinic.specialty_id || null,
       planId: planId!,
       branchName: input.branch.name || "Main Branch",

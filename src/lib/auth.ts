@@ -20,6 +20,10 @@ import {
   resolveEffectiveProfileRole,
 } from "@/lib/role-resolution";
 import { resolveDiagramKeyForSpecialty } from "@/lib/body-chart/registry";
+import {
+  DEFAULT_TENANT_CURRENCY,
+  type TenantCurrencyInfo,
+} from "@/lib/currency";
 
 export interface TenantInfo {
   userId: string;
@@ -41,6 +45,9 @@ export interface TenantInfo {
   clinicSpecialtyName?: string | null;
   clinicSpecialtyNameAr?: string | null;
   clinicDiagramKey?: string | null;
+  countryId?: string | null;
+  defaultCurrencyId?: string | null;
+  currency?: TenantCurrencyInfo | null;
   subscriptionPlan: string;
   branchId: string | null;
   branchName: string | null;
@@ -96,6 +103,9 @@ interface CoreTenantWithMeta {
   status: string;
   provisioning_status: string;
   activated_at: Date | null;
+  country_id?: string | null;
+  default_currency_id?: string | null;
+  default_currency?: TenantCurrencyInfo | null;
   registration: {
     request_ref: string;
     clinic_name: string;
@@ -120,6 +130,20 @@ interface CoreTenantWithMeta {
 }
 
 const CORE_TENANT_INCLUDE = {
+  default_currency: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      name_ar: true,
+      symbol: true,
+      symbol_ar: true,
+      symbol_position: true,
+      decimal_digits: true,
+      thousands_separator: true,
+      decimal_separator: true,
+    },
+  },
   registration: {
     select: {
       request_ref: true,
@@ -148,6 +172,25 @@ const CORE_TENANT_INCLUDE = {
     },
   },
 } as const;
+
+function resolveCoreTenantCurrency(
+  coreTenant: CoreTenantWithMeta | null,
+): TenantCurrencyInfo {
+  const cur = coreTenant?.default_currency;
+  if (!cur) return DEFAULT_TENANT_CURRENCY;
+  return {
+    id: cur.id,
+    code: cur.code,
+    name: cur.name,
+    name_ar: cur.name_ar,
+    symbol: cur.symbol,
+    symbol_ar: cur.symbol_ar ?? null,
+    symbol_position: cur.symbol_position,
+    decimal_digits: Number(cur.decimal_digits ?? 2),
+    thousands_separator: cur.thousands_separator ?? ",",
+    decimal_separator: cur.decimal_separator ?? ".",
+  };
+}
 
 async function resolveCoreSpecialtyMeta(
   specialtyId: string | null | undefined,
@@ -219,6 +262,9 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       clinicSpecialtyName: null,
       clinicSpecialtyNameAr: null,
       clinicDiagramKey: null,
+      countryId: null,
+      defaultCurrencyId: null,
+      currency: null,
       subscriptionPlan: "free",
       branchId: null,
       branchName: null,
@@ -355,6 +401,9 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
         clinicSpecialtyName: null,
         clinicSpecialtyNameAr: null,
         clinicDiagramKey: null,
+        countryId: coreTenant.country_id ?? null,
+        defaultCurrencyId: coreTenant.default_currency_id ?? null,
+        currency: resolveCoreTenantCurrency(coreTenant),
         subscriptionPlan: coreSub?.plan
           ? planToLegacyTier(coreSub.plan)
           : "free",
@@ -396,6 +445,9 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
         clinicSpecialtyName: null,
         clinicSpecialtyNameAr: null,
         clinicDiagramKey: null,
+        countryId: coreTenant.country_id ?? null,
+        defaultCurrencyId: coreTenant.default_currency_id ?? null,
+        currency: resolveCoreTenantCurrency(coreTenant),
         subscriptionPlan: coreSub?.plan
           ? planToLegacyTier(coreSub.plan)
           : "free",
@@ -747,6 +799,11 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     clinicDiagramKey: isPlatformAppOwner
       ? null
       : (clinicSpecialty ? resolveDiagramKeyForSpecialty(clinicSpecialty) : null),
+    countryId: isPlatformAppOwner ? null : (coreTenant?.country_id ?? null),
+    defaultCurrencyId: isPlatformAppOwner
+      ? null
+      : (coreTenant?.default_currency_id ?? null),
+    currency: isPlatformAppOwner ? null : resolveCoreTenantCurrency(coreTenant),
     subscriptionPlan: isPlatformAppOwner ? "free" : resolvedSubscriptionPlan,
     branchId,
     branchName,
