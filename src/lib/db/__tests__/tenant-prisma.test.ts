@@ -128,4 +128,46 @@ describe("tenant-prisma client factory & LRU cache", () => {
     // Alpha should still be cached; beta was evicted so calling it creates a fresh instance.
     expect(getTenantPrisma("alpha_clinic_schema")).toBe(a1);
   });
+
+  it("detects stale prisma/tenant.prisma vs generated client and validates tenant runtime schema", async () => {
+    const {
+      isGeneratedTenantClientStale,
+      hasCurrentTenantSchema,
+    } = await import("@/lib/db/tenant-prisma");
+
+    expect(isGeneratedTenantClientStale(2000, 1000)).toBe(true);
+    expect(isGeneratedTenantClientStale(1000, 1000)).toBe(false);
+    expect(isGeneratedTenantClientStale(1000, 2000)).toBe(false);
+    expect(isGeneratedTenantClientStale(null, 1000)).toBe(false);
+    expect(isGeneratedTenantClientStale(1000, null)).toBe(false);
+
+    expect(hasCurrentTenantSchema(undefined)).toBe(false);
+    // Mocked clients without _runtimeDataModel remain valid.
+    expect(hasCurrentTenantSchema({} as never)).toBe(true);
+    expect(
+      hasCurrentTenantSchema({
+        _runtimeDataModel: {
+          models: {
+            clinics: {},
+            branches: {},
+            profiles: {},
+            patients: {},
+          },
+        },
+      } as never),
+    ).toBe(false);
+    expect(
+      hasCurrentTenantSchema({
+        _runtimeDataModel: {
+          models: {
+            clinics: {},
+            branches: {},
+            profiles: {},
+            patients: {},
+            tenant_configuration: {},
+          },
+        },
+      } as never),
+    ).toBe(true);
+  });
 });

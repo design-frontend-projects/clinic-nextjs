@@ -699,6 +699,67 @@ describe("tenant request & app_owner approval actions", () => {
       expect(mockProcessProvisioningJobById).toHaveBeenCalledWith("job-1");
     });
 
+    it("sanitizes PrismaClientValidationError into a clean message instead of leaking raw invocation dumps", async () => {
+      mockRequireAppOwner.mockResolvedValueOnce({
+        id: ADMIN_CORE_ID,
+        role: "app_owner",
+        platformRole: "platform_owner",
+        email: "platform@clinic.com",
+      });
+      const prismaErr = new Error(
+        "Invalid `prisma.tenant_registrations.update()` invocation:\n\nUnknown argument `schema_name`. Available options are marked with ?.",
+      );
+      prismaErr.name = "PrismaClientValidationError";
+      mockApproveTenantRegistration.mockRejectedValueOnce(prismaErr);
+
+      const res = await approveTenantRequest({
+        tenantId: TENANT_ID,
+        planId: PLAN_ID,
+        clinicStatus: "active",
+        billingCycle: "monthly",
+        price: 99,
+        currency: "USD",
+        startDate: "2026-06-01",
+        endDate: "2026-07-01",
+        gracePeriodDays: 7,
+        paymentStatus: "succeeded",
+      });
+
+      expect(res).toEqual({
+        error:
+          "Database client schema mismatch detected. Please regenerate Prisma clients and restart the server.",
+      });
+    });
+
+    it("preserves clean domain error messages thrown during approval", async () => {
+      mockRequireAppOwner.mockResolvedValueOnce({
+        id: ADMIN_CORE_ID,
+        role: "app_owner",
+        platformRole: "platform_owner",
+        email: "platform@clinic.com",
+      });
+      mockApproveTenantRegistration.mockRejectedValueOnce(
+        new Error("Selected subscription plan is not active."),
+      );
+
+      const res = await approveTenantRequest({
+        tenantId: TENANT_ID,
+        planId: PLAN_ID,
+        clinicStatus: "active",
+        billingCycle: "monthly",
+        price: 99,
+        currency: "USD",
+        startDate: "2026-06-01",
+        endDate: "2026-07-01",
+        gracePeriodDays: 7,
+        paymentStatus: "succeeded",
+      });
+
+      expect(res).toEqual({
+        error: "Selected subscription plan is not active.",
+      });
+    });
+
     it("rejects a pending_approval request in clinic_core, cancels subscription, and returns scoped snapshot", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
         id: ADMIN_CORE_ID,

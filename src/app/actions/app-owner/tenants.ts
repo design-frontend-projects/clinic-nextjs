@@ -44,6 +44,33 @@ function mapCorePaymentStatusToUi(status: string | null | undefined): string {
   return status === "succeeded" ? "paid" : String(status ?? "pending");
 }
 
+function formatApprovalActionError(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) {
+    return fallback;
+  }
+  const msg = error.message?.trim() ?? "";
+  const name = error.name ?? "";
+
+  if (
+    name === "PrismaClientValidationError" ||
+    /Invalid\s+`prisma\./i.test(msg) ||
+    /\bUnknown (argument|field)\b/i.test(msg)
+  ) {
+    return "Database client schema mismatch detected. Please regenerate Prisma clients and restart the server.";
+  }
+
+  if (
+    name.startsWith("PrismaClient") ||
+    msg.includes("\n") ||
+    msg === "{}" ||
+    !msg
+  ) {
+    return fallback;
+  }
+
+  return msg;
+}
+
 async function resolveCoreTenantId(tenantOrOwnerAuthId: string): Promise<string | null> {
   const directTenant = await prismaCore.tenants.findUnique({
     where: { id: tenantOrOwnerAuthId },
@@ -702,10 +729,10 @@ export async function approveTenantRequest(
   } catch (error) {
     console.error("approveTenantRequest failed:", error);
     return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to approve tenant request.",
+      error: formatApprovalActionError(
+        error,
+        "Failed to approve tenant request.",
+      ),
     };
   }
 
