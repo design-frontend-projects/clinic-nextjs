@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useForm, type Resolver } from "react-hook-form";
+import { Controller, useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
@@ -52,6 +52,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import {
   Select,
   SelectContent,
@@ -127,7 +129,7 @@ export function InsuranceProvidersClient() {
     form.reset({
       name: row.name,
       contact_email: row.contact_email ?? "",
-      contact_phone: row.contact_phone ?? "",
+      contact_phone: upgradeLegacyPhone(row.contact_phone),
       deduction_type: row.deduction_type,
       deduction_value: row.deduction_value,
       consultation_deduction_type:
@@ -366,11 +368,26 @@ export function InsuranceProvidersClient() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="contact_phone">{t("contactPhoneLabel")}</Label>
-                <Input
-                  id="contact_phone"
-                  {...form.register("contact_phone")}
-                  placeholder="+1 234 567 890"
+                <Controller
+                  name="contact_phone"
+                  control={form.control}
+                  render={({ field }) => (
+                    <PhoneInput
+                      id="contact_phone"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      aria-invalid={Boolean(
+                        form.formState.errors.contact_phone,
+                      )}
+                    />
+                  )}
                 />
+                {form.formState.errors.contact_phone && (
+                  <p className="text-xs text-destructive">
+                    {form.formState.errors.contact_phone.message}
+                  </p>
+                )}
               </div>
             </div>
 

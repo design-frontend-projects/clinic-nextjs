@@ -1,7 +1,13 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { prismaCore } from "@/lib/db/core-prisma";
+import { geoCurrencyService } from "@/features/geo-currency/services/geo-currency.service";
 import type { PublicPlan } from "@/types/subscription.types";
+import type {
+  PublicCityOption,
+  PublicCountryOption,
+  PublicCurrencyOption,
+} from "@/types/geo-currency.types";
 
 /**
  * Public (unauthenticated) read-only queries for the marketing landing page
@@ -182,4 +188,49 @@ export const getPublicTestimonials = unstable_cache(
   },
   ["public-testimonials"],
   { revalidate: 300, tags: ["public-testimonials"] },
+);
+
+export const getPublicCurrencies = unstable_cache(
+  async (): Promise<PublicCurrencyOption[]> => {
+    try {
+      return await geoCurrencyService.listPublicCurrencies();
+    } catch (error) {
+      console.error("[public-data] getPublicCurrencies failed", error);
+      return [];
+    }
+  },
+  ["public-currencies"],
+  { revalidate: 300, tags: ["public-currencies"] },
+);
+
+export const getPublicCountries = unstable_cache(
+  async (): Promise<PublicCountryOption[]> => {
+    try {
+      return await geoCurrencyService.listPublicCountries();
+    } catch (error) {
+      console.error("[public-data] getPublicCountries failed", error);
+      return [];
+    }
+  },
+  ["public-countries"],
+  { revalidate: 300, tags: ["public-countries"] },
+);
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const getPublicCitiesByCountry = unstable_cache(
+  async (countryId: string): Promise<PublicCityOption[]> => {
+    if (!UUID_REGEX.test(countryId)) {
+      return [];
+    }
+    try {
+      return await geoCurrencyService.listPublicCitiesByCountry(countryId);
+    } catch (error) {
+      console.error("[public-data] getPublicCitiesByCountry failed", error);
+      return [];
+    }
+  },
+  ["public-cities-by-country"],
+  { revalidate: 300, tags: ["public-cities"] },
 );

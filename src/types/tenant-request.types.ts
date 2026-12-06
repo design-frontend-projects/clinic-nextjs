@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema, requiredPhoneSchema } from "@/lib/phone";
 import {
   billingPeriodEnum,
   paymentStatusEnum,
@@ -6,11 +7,6 @@ import {
   type TenantSubscriptionRecord,
 } from "@/types/subscription.types";
 import type { TenantAccessDenied } from "@/lib/tenant-access";
-
-const PHONE_RE = /^[+]?[\d\s\-()]{7,20}$/;
-
-const hasAtLeastSevenDigits = (value: string) =>
-  value.replace(/\D/g, "").length >= 7;
 
 export type TenantEmailConflictCode =
   | "pending_approval"
@@ -38,11 +34,7 @@ export const tenantRequestSchema = z
       .trim()
       .email("Please enter a valid email address")
       .max(254, "Email address must be 254 characters or fewer"),
-    phone: z
-      .string()
-      .trim()
-      .regex(PHONE_RE, "Please enter a valid phone number")
-      .refine(hasAtLeastSevenDigits, "Please enter a valid phone number"),
+    phone: requiredPhoneSchema("Please enter a valid phone number"),
     password: z
       .string()
       .min(8, "Password must be at least 8 characters")
@@ -70,16 +62,7 @@ export const tenantRequestSchema = z
       .max(254, "Clinic email must be 254 characters or fewer")
       .optional()
       .or(z.literal("")),
-    clinicPhone: z
-      .string()
-      .trim()
-      .refine(
-        (val) =>
-          val === "" || (PHONE_RE.test(val) && hasAtLeastSevenDigits(val)),
-        "Please enter a valid clinic phone number",
-      )
-      .optional()
-      .or(z.literal("")),
+    clinicPhone: optionalPhoneSchema("Please enter a valid clinic phone number"),
     specialtyId: z.string().uuid("Please select a clinic specialty"),
     planId: z.string().uuid("Please select a subscription plan"),
   })

@@ -696,7 +696,8 @@
       "emergencyTitle": "Emergency Contact",
       "emergencyName": "Contact Name",
       "emergencyRelationship": "Relationship",
-      "emergencyPhone": "Emergency Phone"
+      "emergencyPhone": "Emergency Phone",
+      "phoneInvalid": "Please enter a valid phone number"
     },
     "editModal": {
       "title": "Edit Patient Profile",
@@ -771,6 +772,7 @@
       "relationship": "Relationship",
       "relationshipPlaceholder": "e.g. Mother, Spouse",
       "phone": "Phone",
+      "phoneInvalid": "Please enter a valid phone number",
       "primaryBadge": "Primary",
       "legalBadge": "Legal Guardian",
       "emergencyBadge": "Emergency",
@@ -2626,6 +2628,15 @@
       "lightLabel": "Notion Light",
       "darkLabel": "NVIDIA Dark",
       "toggleLabel": "Toggle theme"
+    },
+    "phoneInput": {
+      "selectCountry": "Select country",
+      "searchCountry": "Search country or code...",
+      "noCountryFound": "No country found.",
+      "popularCountries": "Popular",
+      "allCountries": "All countries",
+      "invalidPhone": "Please enter a valid phone number",
+      "phoneNumberLabel": "Phone number"
     }
   },
   "layout": {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   MapPin,
@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import {
   branchSchema,
   type BranchFormData,
@@ -46,7 +48,7 @@ export function BranchSetupStep({
       id: b.id,
       name: b.name,
       address: b.address ?? "",
-      phone: b.phone ?? "",
+      phone: upgradeLegacyPhone(b.phone),
     })),
   );
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -54,6 +56,7 @@ export function BranchSetupStep({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     getValues,
@@ -110,7 +113,7 @@ export function BranchSetupStep({
       id: item.id,
       name: item.name,
       address: item.address ?? "",
-      phone: item.phone ?? "",
+      phone: upgradeLegacyPhone(item.phone),
     });
   };
 
@@ -281,11 +284,22 @@ export function BranchSetupStep({
               <Phone className="h-4 w-4 text-muted-foreground" />
               {t("phone")}
             </Label>
-            <Input
-              id="branch_phone"
-              placeholder={t("phonePlaceholder")}
-              {...register("phone")}
+            <Controller
+              name="phone"
+              control={control}
+              render={({ field }) => (
+                <PhoneInput
+                  id="branch_phone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  aria-invalid={Boolean(errors.phone)}
+                />
+              )}
             />
+            {errors.phone && (
+              <p className="text-xs text-destructive">{errors.phone.message}</p>
+            )}
           </div>
         </div>
 

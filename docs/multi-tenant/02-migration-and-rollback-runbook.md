@@ -1,6 +1,6 @@
 # Phase 3 — Database Migration & Rollback Runbook
 
-## 1. Migration Sequence (`36`–`41`)
+## 1. Migration Sequence (`36`–`44`)
 
 | Migration | Purpose | Destructive? | Safe to Re-run? |
 |---|---|---|---|
@@ -10,6 +10,8 @@
 | [39_auth_trigger_dual_sync.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/39_auth_trigger_dual_sync.sql) | Updates `public.handle_new_user()` to insert new signups into `clinic_core.users` and `public.profiles`, fixing the unconditional `role = 'owner'` bug and blocking privileged metadata spoofing. | No | Yes (`CREATE OR REPLACE`) |
 | [40_harden_handle_new_user_email_conflict.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/40_harden_handle_new_user_email_conflict.sql) | Cleans up verified orphaned `clinic_core.users` rows and guards `auth_user_id`/`email` conflicts in `public.handle_new_user()`. | No | Yes (`CREATE OR REPLACE`) |
 | [41_drop_public_subscription_tables.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/41_drop_public_subscription_tables.sql) | Runs a final idempotent backfill guard into `clinic_core`, drops the legacy `n8n-account-creation` trigger, drops `public` subscription/payment tables (`tenant_subscription_history`, `payment_records`, `tenant_subscriptions`, `subscription_features`, `subscription_plans`), orphaned enums/sequence, and legacy request/subscription columns on `public.clinics`. | Yes (drops legacy `public` subscription objects) | Yes (`IF EXISTS` / guarded `DO`) |
+| [43_clinic_core_geo_currency.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/43_clinic_core_geo_currency.sql) | Creates Module F (`CurrencySymbolPosition` enum, `currencies`, `countries`, `cities` with lat/long), adds non-breaking nullable FKs (`country_id`, `city_id`, `default_currency_id`) on `tenants`, `tenant_registrations`, and `tax_configurations`, adds `enforce_city_matches_country()` trigger, enables RLS, and revokes public/anon/authenticated privileges. | No | Yes (`IF NOT EXISTS` / `OR REPLACE`) |
+| [44_seed_clinic_core_geo_currency.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/44_seed_clinic_core_geo_currency.sql) | Idempotently seeds 22 ISO-4217 currencies, 21 MENA & global hub countries, 95 major cities with lat/long, `platform.reference_data.*` RBAC permissions, normalizes & backfills legacy `country`/`currency` data, and attaches `currencies(code)` FKs across all 6 platform billing tables. | No | Yes (`ON CONFLICT DO UPDATE/NOTHING`) |
 
 ---
 
@@ -29,6 +31,7 @@
 
 - **During Phases 3–8 (Before Final `public.*` Archive Lock)**:
   - All original `public.*` tables and data remain completely untouched.
+  - To revert only Module F (`currencies`, `countries`, `cities`) while preserving `clinic_core` Modules A–E and all existing data, run [43_rollback_clinic_core_geo_currency.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/rollback/43_rollback_clinic_core_geo_currency.sql).
   - To revert `clinic_core` and restore the previous `handle_new_user()` trigger, run [36_rollback_clinic_core.sql](file:///e:/web-projects/web-mobile-work-apps/clinic-nextjs/prisma/migrations/rollback/36_rollback_clinic_core.sql) (and optionally drop any provisioned `*_clinic_schema` schemas listed after audit).
 
 ---

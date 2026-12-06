@@ -696,7 +696,8 @@
       "emergencyTitle": "جهة اتصال الطوارئ",
       "emergencyName": "اسم جهة الاتصال",
       "emergencyRelationship": "صلة القرابة",
-      "emergencyPhone": "هاتف الطوارئ"
+      "emergencyPhone": "هاتف الطوارئ",
+      "phoneInvalid": "يرجى إدخال رقم هاتف صحيح"
     },
     "editModal": {
       "title": "تعديل ملف المريض",
@@ -771,6 +772,7 @@
       "relationship": "صلة القرابة",
       "relationshipPlaceholder": "مثال: الأم، الزوج",
       "phone": "الهاتف",
+      "phoneInvalid": "يرجى إدخال رقم هاتف صحيح",
       "primaryBadge": "أساسي",
       "legalBadge": "وصي قانوني",
       "emergencyBadge": "طوارئ",
@@ -2626,6 +2628,15 @@
       "lightLabel": "الوضع الفاتح (Notion)",
       "darkLabel": "الوضع الداكن (NVIDIA)",
       "toggleLabel": "تبديل المظهر"
+    },
+    "phoneInput": {
+      "selectCountry": "اختر الدولة",
+      "searchCountry": "ابحث باسم الدولة أو الرمز...",
+      "noCountryFound": "لم يتم العثور على دولة.",
+      "popularCountries": "الشائعة",
+      "allCountries": "جميع الدول",
+      "invalidPhone": "يرجى إدخال رقم هاتف صحيح",
+      "phoneNumberLabel": "رقم الهاتف"
     }
   },
   "layout": {

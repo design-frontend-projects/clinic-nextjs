@@ -31,6 +31,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -530,11 +531,16 @@ export function NewAppointmentDialog({
                     <FormField
                       control={newPatientForm.control}
                       name="patient.phone"
-                      render={({ field }) => (
+                      render={({ field, fieldState }) => (
                         <FormItem>
                           <FormLabel>{t("phoneLabel")}</FormLabel>
                           <FormControl>
-                            <Input placeholder="+1..." {...field} />
+                            <PhoneInput
+                              value={field.value}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              aria-invalid={Boolean(fieldState.error)}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>

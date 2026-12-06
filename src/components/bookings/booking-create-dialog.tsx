@@ -51,6 +51,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { DatePicker } from "@/components/ui/date-picker";
+import { PhoneInput } from "@/components/ui/phone-input";
 import {
   Dialog,
   DialogContent,
@@ -852,14 +853,15 @@ export function BookingCreateDialog({
                           <FormField
                             control={newPatientForm.control}
                             name="patient.phone"
-                            render={({ field }) => (
+                            render={({ field, fieldState }) => (
                               <FormItem>
                                 <FormLabel>{tDialog("phoneLabel")}</FormLabel>
                                 <FormControl>
-                                  <Input
-                                    dir="ltr"
-                                    placeholder="+20 100..."
-                                    {...field}
+                                  <PhoneInput
+                                    value={field.value}
+                                    onChange={field.onChange}
+                                    onBlur={field.onBlur}
+                                    aria-invalid={Boolean(fieldState.error)}
                                   />
                                 </FormControl>
                                 <FormMessage />

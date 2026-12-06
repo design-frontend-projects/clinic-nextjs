@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -140,11 +141,20 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
             </div>
             <div className="space-y-2 md:max-w-[calc(50%-0.5rem)]">
               <Label htmlFor="owner_phone">{t("ownerPhoneLabel")}</Label>
-              <Input
-                id="owner_phone"
-                dir="ltr"
-                {...form.register("owner.phone")}
+              <Controller
+                name="owner.phone"
+                control={form.control}
+                render={({ field }) => (
+                  <PhoneInput
+                    id="owner_phone"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    aria-invalid={Boolean(form.formState.errors.owner?.phone)}
+                  />
+                )}
               />
+              {fieldError(form.formState.errors.owner?.phone?.message)}
             </div>
           </CardContent>
         </Card>
@@ -187,11 +197,22 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
               </div>
               <div className="space-y-2">
                 <Label htmlFor="clinic_phone">{t("clinicPhoneLabel")}</Label>
-                <Input
-                  id="clinic_phone"
-                  dir="ltr"
-                  {...form.register("clinic.phone")}
+                <Controller
+                  name="clinic.phone"
+                  control={form.control}
+                  render={({ field }) => (
+                    <PhoneInput
+                      id="clinic_phone"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      aria-invalid={Boolean(
+                        form.formState.errors.clinic?.phone,
+                      )}
+                    />
+                  )}
                 />
+                {fieldError(form.formState.errors.clinic?.phone?.message)}
               </div>
             </div>
             <div className="space-y-2 md:max-w-[calc(50%-0.5rem)]">
@@ -274,11 +295,22 @@ export function TenantCreateForm({ plans, specialties }: TenantCreateFormProps) 
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch_phone">{t("branchPhoneLabel")}</Label>
-                <Input
-                  id="branch_phone"
-                  dir="ltr"
-                  {...form.register("branch.phone")}
+                <Controller
+                  name="branch.phone"
+                  control={form.control}
+                  render={({ field }) => (
+                    <PhoneInput
+                      id="branch_phone"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      aria-invalid={Boolean(
+                        form.formState.errors.branch?.phone,
+                      )}
+                    />
+                  )}
                 />
+                {fieldError(form.formState.errors.branch?.phone?.message)}
               </div>
             </div>
             <div className="space-y-2">

@@ -16,6 +16,7 @@ datasource db {
 //   C. Subscription Plans, Features, Tenant Subscriptions & Entitlements
 //   D. Platform Billing, Taxes, Discounts, Invoices, Payments & Refunds
 //   E. Tenant Provisioning Jobs, Steps & Schema Migration Ledger
+//   F. Global Reference Data (Currencies, Countries & Cities)
 // Plus shared read-only catalog: public.specialties
 // ============================================================================
 
@@ -206,6 +207,13 @@ enum TenantMigrationStatus {
   applied
   failed
   rolled_back
+
+  @@schema("clinic_core")
+}
+
+enum CurrencySymbolPosition {
+  before
+  after
 
   @@schema("clinic_core")
 }
@@ -424,6 +432,9 @@ model tenants {
   contact_email        String?
   contact_phone        String?
   country              String?                       @db.VarChar(64)
+  country_id           String?                       @db.Uuid
+  city_id              String?                       @db.Uuid
+  default_currency_id  String?                       @db.Uuid
   address              String?
   business_info        Json?
   suspension_reason    String?
@@ -435,6 +446,9 @@ model tenants {
   created_by           String?                       @db.Uuid
   updated_at           DateTime                      @default(now()) @updatedAt @db.Timestamptz(6)
   owner                users                         @relation("tenant_owner", fields: [owner_user_id], references: [id], onDelete: Restrict)
+  country_ref          countries?                    @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  city_ref             cities?                       @relation(fields: [city_id], references: [id], onDelete: SetNull)
+  default_currency     currencies?                   @relation("tenant_default_currency", fields: [default_currency_id], references: [id], onDelete: SetNull)
   registration         tenant_registrations?
   memberships          tenant_memberships[]
   onboarding_history   tenant_onboarding_history[]
@@ -453,6 +467,9 @@ model tenants {
   @@index([owner_user_id])
   @@index([status, approval_status])
   @@index([provisioning_status])
+  @@index([country_id])
+  @@index([city_id])
+  @@index([default_currency_id])
   @@schema("clinic_core")
 }
 
@@ -469,6 +486,8 @@ model tenant_registrations {
   clinic_name             String
   registration_number     String?
   country                 String?            @db.VarChar(64)
+  country_id              String?            @db.Uuid
+  city_id                 String?            @db.Uuid
   address                 String?
   business_info           Json?
   additional_info_request String?
@@ -481,9 +500,13 @@ model tenant_registrations {
   tenant                  tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
   requested_plan          subscription_plans @relation(fields: [requested_plan_id], references: [id], onDelete: Restrict)
   reviewer                users?             @relation("registration_reviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  country_ref             countries?         @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  city_ref                cities?            @relation(fields: [city_id], references: [id], onDelete: SetNull)
 
   @@index([applicant_email])
   @@index([requested_plan_id])
+  @@index([country_id])
+  @@index([city_id])
   @@schema("clinic_core")
 }
 
@@ -555,6 +578,7 @@ model subscription_plans {
   deleted_at           DateTime?               @db.Timestamptz(6)
   created_by           String?                 @db.Uuid
   updated_by           String?                 @db.Uuid
+  currency_ref         currencies              @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
   features             subscription_features[]
   tenant_subscriptions tenant_subscriptions[]
   registrations        tenant_registrations[]
@@ -605,6 +629,7 @@ model tenant_subscriptions {
   tenant            tenants                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
   plan              subscription_plans            @relation(fields: [plan_id], references: [id], onDelete: Restrict)
   discount          billing_discounts?            @relation(fields: [discount_id], references: [id], onDelete: SetNull)
+  currency_ref      currencies                    @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
   history           tenant_subscription_history[]
   billing_invoices  billing_invoices[]
   billing_payments  billing_payments[]
@@ -649,17 +674,20 @@ model tenant_entitlement_overrides {
 // ----------------------------------------------------------------------------
 
 model tax_configurations {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name         String
-  country      String?  @db.VarChar(64)
-  rate_percent Decimal  @db.Decimal(5, 2)
-  is_inclusive Boolean  @default(false)
-  is_default   Boolean  @default(false)
-  is_active    Boolean  @default(true)
-  created_at   DateTime @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  country      String?    @db.VarChar(64)
+  country_id   String?    @db.Uuid
+  rate_percent Decimal    @db.Decimal(5, 2)
+  is_inclusive Boolean    @default(false)
+  is_default   Boolean    @default(false)
+  is_active    Boolean    @default(true)
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime   @default(now()) @updatedAt @db.Timestamptz(6)
+  country_ref  countries? @relation(fields: [country_id], references: [id], onDelete: SetNull)
 
   @@index([is_active, is_default])
+  @@index([country_id])
   @@schema("clinic_core")
 }
 
@@ -704,6 +732,7 @@ model billing_invoices {
   updated_at      DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
   tenant          tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
   subscription    tenant_subscriptions      @relation(fields: [subscription_id], references: [id], onDelete: Restrict)
+  currency_ref    currencies                @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
   items           billing_invoice_items[]
   payments        billing_payments[]
   refunds         billing_refunds[]
@@ -768,6 +797,7 @@ model billing_payments {
   tenant            tenants                  @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
   subscription      tenant_subscriptions?    @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
   payment_method    billing_payment_methods? @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
+  currency_ref      currencies               @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
   refunds           billing_refunds[]
 
   @@index([tenant_id, created_at(sort: Desc)])
@@ -791,6 +821,7 @@ model billing_refunds {
   payment     billing_payments  @relation(fields: [payment_id], references: [id], onDelete: Restrict)
   invoice     billing_invoices? @relation(fields: [invoice_id], references: [id], onDelete: SetNull)
   tenant      tenants           @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
+  currency_ref currencies       @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
 
   @@index([tenant_id, created_at(sort: Desc)])
   @@index([payment_id])
@@ -810,6 +841,7 @@ model failed_payment_attempts {
   created_at     DateTime          @default(now()) @db.Timestamptz(6)
   invoice        billing_invoices? @relation(fields: [invoice_id], references: [id], onDelete: SetNull)
   tenant         tenants           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  currency_ref   currencies        @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
 
   @@index([tenant_id, created_at(sort: Desc)])
   @@index([invoice_id])
@@ -891,6 +923,109 @@ model tenant_applied_migrations {
 
   @@unique([tenant_id, version])
   @@index([version, status])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module F: Global Reference Data (Currencies, Countries & Cities)
+// ----------------------------------------------------------------------------
+
+model currencies {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                    String                    @unique @db.VarChar(3)
+  numeric_code            String?                   @unique @db.VarChar(3)
+  name                    String
+  name_ar                 String
+  symbol                  String                    @db.VarChar(16)
+  symbol_ar               String?                   @db.VarChar(16)
+  symbol_position         CurrencySymbolPosition    @default(before)
+  decimal_digits          Int                       @default(2) @db.SmallInt
+  thousands_separator     String                    @default(",") @db.VarChar(4)
+  decimal_separator       String                    @default(".") @db.VarChar(4)
+  is_default              Boolean                   @default(false)
+  is_active               Boolean                   @default(true)
+  display_order           Int                       @default(0)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at              DateTime?                 @db.Timestamptz(6)
+  created_by              String?                   @db.Uuid
+  updated_by              String?                   @db.Uuid
+  countries               countries[]
+  tenants_default         tenants[]                 @relation("tenant_default_currency")
+  subscription_plans      subscription_plans[]
+  tenant_subscriptions    tenant_subscriptions[]
+  billing_invoices        billing_invoices[]
+  billing_payments        billing_payments[]
+  billing_refunds         billing_refunds[]
+  failed_payment_attempts failed_payment_attempts[]
+
+  // Note: partial unique index `currencies_single_default_uq` enforces a single active default currency in PostgreSQL.
+  @@index([is_active, deleted_at, display_order, code])
+  @@schema("clinic_core")
+}
+
+model countries {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  iso2                 String                 @unique @db.VarChar(2)
+  iso3                 String                 @unique @db.VarChar(3)
+  numeric_code         String?                @unique @db.VarChar(3)
+  name                 String
+  name_ar              String
+  native_name          String?
+  phone_code           String                 @db.VarChar(16)
+  flag_emoji           String?                @db.VarChar(16)
+  region               String?                @db.VarChar(64)
+  subregion            String?                @db.VarChar(64)
+  default_currency_id  String?                @db.Uuid
+  default_timezone     String?                @db.VarChar(64)
+  latitude             Decimal?               @db.Decimal(9, 6)
+  longitude            Decimal?               @db.Decimal(9, 6)
+  is_active            Boolean                @default(true)
+  display_order        Int                    @default(0)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime?              @db.Timestamptz(6)
+  created_by           String?                @db.Uuid
+  updated_by           String?                @db.Uuid
+  default_currency     currencies?            @relation(fields: [default_currency_id], references: [id], onDelete: SetNull)
+  cities               cities[]
+  tenants              tenants[]
+  tenant_registrations tenant_registrations[]
+  tax_configurations   tax_configurations[]
+
+  @@index([is_active, deleted_at, display_order, name])
+  @@index([default_currency_id])
+  @@index([region, subregion])
+  @@schema("clinic_core")
+}
+
+model cities {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  country_id           String                 @db.Uuid
+  slug                 String                 @db.VarChar(128)
+  name                 String
+  name_ar              String
+  state_region         String?                @db.VarChar(128)
+  state_region_ar      String?                @db.VarChar(128)
+  latitude             Decimal                @db.Decimal(9, 6)
+  longitude            Decimal                @db.Decimal(9, 6)
+  timezone             String?                @db.VarChar(64)
+  postal_code_prefix   String?                @db.VarChar(16)
+  is_capital           Boolean                @default(false)
+  is_active            Boolean                @default(true)
+  display_order        Int                    @default(0)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime?              @db.Timestamptz(6)
+  created_by           String?                @db.Uuid
+  updated_by           String?                @db.Uuid
+  country              countries              @relation(fields: [country_id], references: [id], onDelete: Restrict)
+  tenants              tenants[]
+  tenant_registrations tenant_registrations[]
+
+  @@unique([country_id, slug])
+  @@index([country_id, is_active, deleted_at, display_order, name])
+  @@index([latitude, longitude])
   @@schema("clinic_core")
 }
 

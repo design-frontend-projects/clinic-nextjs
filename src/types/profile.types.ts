@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { optionalPhoneStringSchema, requiredPhoneSchema } from "@/lib/phone";
 
-const PHONE_REGEX = /^[+\d\s\-().]{6,30}$/;
 const OTP_REGEX = /^\d{6,8}$/;
 
 export const profileDetailsUpdateSchema = z.object({
@@ -16,23 +16,13 @@ export type ProfileDetailsUpdateInput = z.infer<
 >;
 
 export const phoneChangeRequestSchema = z.object({
-  newPhone: z
-    .string()
-    .trim()
-    .min(6, "Please enter a valid phone number")
-    .max(30, "Phone number is too long")
-    .regex(PHONE_REGEX, "Phone number contains invalid characters"),
+  newPhone: requiredPhoneSchema("Please enter a valid phone number"),
 });
 
 export type PhoneChangeRequestInput = z.infer<typeof phoneChangeRequestSchema>;
 
 export const phoneChangeVerifySchema = z.object({
-  newPhone: z
-    .string()
-    .trim()
-    .min(6, "Please enter a valid phone number")
-    .max(30, "Phone number is too long")
-    .regex(PHONE_REGEX, "Phone number contains invalid characters"),
+  newPhone: requiredPhoneSchema("Please enter a valid phone number"),
   otp: z
     .string()
     .trim()
@@ -47,13 +37,7 @@ export const profileFormSchema = z.object({
     .trim()
     .min(2, "Full name must be at least 2 characters")
     .max(120, "Full name is too long"),
-  phone: z
-    .string()
-    .trim()
-    .refine(
-      (val) => val.length === 0 || PHONE_REGEX.test(val),
-      "Please enter a valid phone number",
-    ),
+  phone: optionalPhoneStringSchema("Please enter a valid phone number"),
 });
 
 export type ProfileFormData = z.infer<typeof profileFormSchema>;

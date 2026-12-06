@@ -83,7 +83,7 @@ describe("patient server action permissions & contracts", () => {
       first_name: "Sara",
       last_name: "Ali",
       email: "sara@example.com",
-      phone: "01001234567",
+      phone: "+201001234567",
       gender: "female",
       date_of_birth: null,
       address: null,
@@ -98,7 +98,7 @@ describe("patient server action permissions & contracts", () => {
       first_name: "Sara",
       last_name: "Ali",
       email: "sara@example.com",
-      phone: "01001234567",
+      phone: "+201001234567",
       gender: "female",
     });
 

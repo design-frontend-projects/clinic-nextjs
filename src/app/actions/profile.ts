@@ -10,6 +10,7 @@ import {
   requireTenantInfo,
 } from "@/lib/auth";
 import { isSecureCookieContext } from "@/lib/cookie-options";
+import { arePhonesEquivalent } from "@/lib/phone";
 import {
   maskEmailAddress,
   PENDING_PHONE_COOKIE_NAME,
@@ -474,7 +475,7 @@ export async function requestPhoneChangeOtp(
     };
   }
 
-  if ((currentProfile.phone ?? "").trim() === newPhone) {
+  if (arePhonesEquivalent(currentProfile.phone, newPhone)) {
     return {
       success: false,
       error: "The new phone number matches your current phone number.",

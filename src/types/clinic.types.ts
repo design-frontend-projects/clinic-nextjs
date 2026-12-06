@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ClinicStatus, ProfileRole } from "@prisma/client";
+import { nullableOptionalPhoneSchema } from "@/lib/phone";
 
 export const clinicStatusEnum = z.enum(["trial", "active", "suspended"]);
 export const branchStatusEnum = z.enum(["active", "inactive"]);
@@ -10,7 +11,7 @@ export const clinicSchema = z.object({
   name: z.string().trim().min(2, "Clinic name must be at least 2 characters"),
   registration_number: z.string().optional().nullable(),
   email: z.string().email("Invalid email address").optional().or(z.literal("")).nullable(),
-  phone: z.string().optional().nullable(),
+  phone: nullableOptionalPhoneSchema(),
   subscription_plan: z.string().optional().nullable(),
   specialty_id: z.string().uuid().optional().nullable(),
   status: clinicStatusEnum,
@@ -28,7 +29,7 @@ export const branchSchema = z.object({
   clinic_id: z.string().uuid().optional().nullable(),
   name: z.string().trim().min(2, "Branch name must be at least 2 characters"),
   address: z.string().optional().nullable(),
-  phone: z.string().optional().nullable(),
+  phone: nullableOptionalPhoneSchema(),
   status: branchStatusEnum,
   is_main: z.boolean().optional(),
 });
@@ -140,7 +141,7 @@ export const profileSchema = z
     auth_user_id: z.string().optional(),
     full_name: z.string().min(2, "Full name must be at least 2 characters"),
     email: z.email("Invalid email address").optional().nullable(),
-    phone: z.string().optional().nullable(),
+    phone: nullableOptionalPhoneSchema(),
     role: z.string(),
     // RBAC role (from the tenant's `roles` table) to assign on creation.
     role_id: z.string().uuid().optional().nullable(),

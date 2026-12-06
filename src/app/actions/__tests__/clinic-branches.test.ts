@@ -128,14 +128,14 @@ describe("upsertBranch", () => {
       clinic_id: null,
       name: "Downtown Branch",
       address: "123 Main St",
-      phone: "555-0100",
+      phone: "+201001234567",
       status: "active",
     });
 
     const result = await upsertBranch({
       name: "  Downtown Branch  ",
       address: "123 Main St",
-      phone: "555-0100",
+      phone: "+201001234567",
       status: "active",
     });
 

@@ -27,6 +27,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import {
+  isValidInternationalPhone,
+  normalizeInternationalPhone,
+} from "@/lib/phone";
 import {
   Select,
   SelectContent,
@@ -427,14 +432,21 @@ export function PatientGuardiansPanel({
   const [fullName, setFullName] = useState("");
   const [relationship, setRelationship] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
 
   const handleAdd = () => {
     if (!fullName.trim() || !relationship.trim() || !phone.trim()) return;
+    const normalizedPhone = normalizeInternationalPhone(phone);
+    if (!isValidInternationalPhone(phone) || !normalizedPhone) {
+      setPhoneError(t("phoneInvalid"));
+      return;
+    }
+    setPhoneError(null);
     startTransition(async () => {
       const res = await addPatientGuardian(patientId, {
         full_name: fullName.trim(),
         relationship: relationship.trim(),
-        phone: phone.trim(),
+        phone: normalizedPhone,
         is_primary: guardians.length === 0,
         is_emergency_contact: true,
         is_legal_guardian: true,
@@ -447,6 +459,7 @@ export function PatientGuardiansPanel({
       setFullName("");
       setRelationship("");
       setPhone("");
+      setPhoneError(null);
       setShowForm(false);
       onChanged();
     });
@@ -504,11 +517,17 @@ export function PatientGuardiansPanel({
             </div>
             <div className="space-y-1">
               <Label>{t("phone")}</Label>
-              <Input
-                dir="ltr"
+              <PhoneInput
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(val) => {
+                  setPhone(val);
+                  if (phoneError) setPhoneError(null);
+                }}
+                aria-invalid={Boolean(phoneError)}
               />
+              {phoneError && (
+                <p className="text-xs text-destructive">{phoneError}</p>
+              )}
             </div>
           </div>
           <div className="flex justify-end gap-2">

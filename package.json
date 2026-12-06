@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "eslint",
     "provisioning:worker": "tsx scripts/run-provisioning-worker.ts",
-    "tenants:migrate": "tsx scripts/migrate-tenant-fleet.ts"
+    "tenants:migrate": "tsx scripts/migrate-tenant-fleet.ts",
+    "core:migrate:geo": "pnpm dlx tsx scripts/apply-clinic-core-geo.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -26,8 +27,10 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "country-flag-icons": "^1.6.20",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.34.3",
+    "libphonenumber-js": "^1.13.18",
     "lucide-react": "^0.575.0",
     "next": "16.1.6",
     "next-intl": "^4.13.1",

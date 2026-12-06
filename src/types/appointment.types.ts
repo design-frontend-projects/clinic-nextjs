@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/phone";
 
 export const appointmentStatusEnum = z.enum([
   "scheduled",
@@ -27,7 +28,7 @@ export const newPatientSchema = z.object({
   first_name: z.string().min(2, "First name is required"),
   last_name: z.string().min(2, "Last name is required"),
   email: z.string().email("Invalid email address"),
-  phone: z.string().optional(),
+  phone: optionalPhoneSchema(),
   gender: z.enum(["male", "female", "other"]).optional(),
   date_of_birth: z.date().optional(),
   address: z.string().optional(),

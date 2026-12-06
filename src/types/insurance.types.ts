@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/phone";
 import {
   billingItemCategoryEnum,
   invoiceLineItemInputSchema,
@@ -13,7 +14,7 @@ export const insuranceProviderSchema = z
   .object({
     name: z.string().trim().min(1, "Company name is required").max(200),
     contact_email: z.string().email().optional().or(z.literal("")),
-    contact_phone: z.string().trim().max(40).optional().or(z.literal("")),
+    contact_phone: optionalPhoneSchema(),
     deduction_type: deductionTypeEnum,
     deduction_value: z.coerce.number().positive("Deduction must be positive"),
     /** Optional category-specific deduction overrides (Consultation, Lab, Pharmacy). */

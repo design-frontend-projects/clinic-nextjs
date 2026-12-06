@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
@@ -30,6 +30,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -114,6 +115,7 @@ export function SignUpForm({ planId }: { planId?: string }) {
 
   const {
     register,
+    control,
     handleSubmit,
     setValue,
     setError,
@@ -380,11 +382,18 @@ export function SignUpForm({ planId }: { planId?: string }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="phone">{t("phoneLabel")}</Label>
-            <Input
-              id="phone"
-              type="tel"
-              placeholder={t("phonePlaceholder")}
-              {...register("phone")}
+            <Controller
+              name="phone"
+              control={control}
+              render={({ field }) => (
+                <PhoneInput
+                  id="phone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  aria-invalid={Boolean(errors.phone)}
+                />
+              )}
             />
             {errors.phone && (
               <p className="text-xs text-destructive">{errors.phone.message}</p>
@@ -511,11 +520,18 @@ export function SignUpForm({ planId }: { planId?: string }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label htmlFor="clinicPhone">{t("clinicPhoneLabel")}</Label>
-            <Input
-              id="clinicPhone"
-              type="tel"
-              placeholder={t("clinicPhonePlaceholder")}
-              {...register("clinicPhone")}
+            <Controller
+              name="clinicPhone"
+              control={control}
+              render={({ field }) => (
+                <PhoneInput
+                  id="clinicPhone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  aria-invalid={Boolean(errors.clinicPhone)}
+                />
+              )}
             />
             {errors.clinicPhone && (
               <p className="text-xs text-destructive">

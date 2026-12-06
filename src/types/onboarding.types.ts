@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/phone";
 
 // ─── Profile Form ───────────────────────────────────────────────
 export const profileSchema = z.object({
   full_name: z.string().min(2, "Full name is required"),
   email: z.string().email("Invalid email address"),
-  phone: z.string().optional(),
+  phone: optionalPhoneSchema(),
   role: z.string(),
   specialty: z.string().optional(),
 });
@@ -16,7 +17,7 @@ export const branchSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(2, "Branch name is required"),
   address: z.string().optional(),
-  phone: z.string().optional(),
+  phone: optionalPhoneSchema(),
 });
 
 export type BranchFormData = z.infer<typeof branchSchema>;
@@ -35,7 +36,7 @@ export const clinicSchema = z.object({
   name: z.string().trim().min(2, "Clinic name is required"),
   registration_number: z.string().optional(),
   email: z.string().email("Invalid email").optional().or(z.literal("")),
-  phone: z.string().optional(),
+  phone: optionalPhoneSchema(),
   subscription_plan: z.string().optional(),
   specialty_id: z.string().uuid().optional(),
   is_primary: z.boolean().optional(),

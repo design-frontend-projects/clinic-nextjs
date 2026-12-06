@@ -31,7 +31,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useForm, type SubmitHandler } from "react-hook-form";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
+import { Controller, useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   profileSchema,
@@ -204,6 +206,7 @@ export function PersonnelManagement({ role, title }: PersonnelManagementProps) {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -284,6 +287,7 @@ export function PersonnelManagement({ role, title }: PersonnelManagementProps) {
     const normalized = normalizeDoctorAvailability(p);
     reset({
       ...(p as Profile),
+      phone: upgradeLegacyPhone(p.phone),
       available_from: normalized.availableFrom,
       available_to: normalized.availableTo,
       slot_duration_minutes: normalized.slotDurationMinutes,
@@ -621,7 +625,24 @@ export function PersonnelManagement({ role, title }: PersonnelManagementProps) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="phone">{t("formPhone")}</Label>
-                  <Input id="phone" dir="ltr" {...register("phone")} />
+                  <Controller
+                    name="phone"
+                    control={control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        id="phone"
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        aria-invalid={Boolean(errors.phone)}
+                      />
+                    )}
+                  />
+                  {errors.phone && (
+                    <p className="text-xs text-destructive">
+                      {errors.phone.message}
+                    </p>
+                  )}
                 </div>
                 {isDoctorForm ? (
                   <div className="space-y-2 sm:col-span-2">

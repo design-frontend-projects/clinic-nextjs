@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -26,6 +26,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import {
   Select,
   SelectContent,
@@ -70,8 +72,8 @@ function toFormDefaults(patient: PatientRow | null): UpdatePatientInput {
         ? (patient.gender as UpdatePatientInput["gender"])
         : undefined,
     date_of_birth: toDateInputValue(patient?.date_of_birth),
-    phone: patient?.phone ?? "",
-    secondary_phone: patient?.secondary_phone ?? "",
+    phone: upgradeLegacyPhone(patient?.phone),
+    secondary_phone: upgradeLegacyPhone(patient?.secondary_phone),
     email: patient?.email ?? "",
     preferred_contact_method:
       patient?.preferred_contact_method &&
@@ -91,7 +93,9 @@ function toFormDefaults(patient: PatientRow | null): UpdatePatientInput {
     emergency_contact_name: patient?.emergency_contact_name ?? "",
     emergency_contact_relationship:
       patient?.emergency_contact_relationship ?? "",
-    emergency_contact_phone: patient?.emergency_contact_phone ?? "",
+    emergency_contact_phone: upgradeLegacyPhone(
+      patient?.emergency_contact_phone,
+    ),
   };
 }
 
@@ -308,7 +312,18 @@ export function EditPatientDialog({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>{t("phone")}</Label>
-                  <Input dir="ltr" {...form.register("phone")} />
+                  <Controller
+                    name="phone"
+                    control={form.control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        aria-invalid={Boolean(errors.phone)}
+                      />
+                    )}
+                  />
                   {errors.phone?.message && (
                     <p className="text-xs text-destructive">
                       {errors.phone.message}
@@ -317,7 +332,23 @@ export function EditPatientDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("secondaryPhone")}</Label>
-                  <Input dir="ltr" {...form.register("secondary_phone")} />
+                  <Controller
+                    name="secondary_phone"
+                    control={form.control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        aria-invalid={Boolean(errors.secondary_phone)}
+                      />
+                    )}
+                  />
+                  {errors.secondary_phone?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.secondary_phone.message}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("email")}</Label>
@@ -439,7 +470,23 @@ export function EditPatientDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label>{t("emergencyPhone")}</Label>
-                  <Input dir="ltr" {...form.register("emergency_contact_phone")} />
+                  <Controller
+                    name="emergency_contact_phone"
+                    control={form.control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        aria-invalid={Boolean(errors.emergency_contact_phone)}
+                      />
+                    )}
+                  />
+                  {errors.emergency_contact_phone?.message && (
+                    <p className="text-xs text-destructive">
+                      {errors.emergency_contact_phone.message}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

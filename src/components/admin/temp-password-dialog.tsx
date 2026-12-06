@@ -11,14 +11,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import {
+  isValidInternationalPhone,
+  normalizeInternationalPhone,
+  upgradeLegacyPhone,
+} from "@/lib/phone";
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "next-intl";
 import {
   buildTempPasswordShareMessage,
   buildWhatsAppShareUrl,
-  parseWhatsAppPhone,
 } from "@/lib/whatsapp/share-link";
 
 export interface TempPasswordInfo {
@@ -43,16 +47,24 @@ export function TempPasswordDialog({ info, onClose }: TempPasswordDialogProps) {
   const locale = useLocale();
   const [prevInfo, setPrevInfo] = useState<TempPasswordInfo | null>(info);
   const [copied, setCopied] = useState(false);
-  const [phone, setPhone] = useState(info?.phone ?? "");
+  const [phone, setPhone] = useState(() => upgradeLegacyPhone(info?.phone));
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
   if (info !== prevInfo) {
     setPrevInfo(info);
-    setPhone(info?.phone ?? "");
+    setPhone(upgradeLegacyPhone(info?.phone));
     setCopied(false);
   }
 
-  const phoneStatus = parseWhatsAppPhone(phone);
+  const trimmedPhone = phone.trim();
+  const phoneValidationStatus: "empty" | "valid" | "missing_country_code" | "invalid" =
+    !trimmedPhone
+      ? "empty"
+      : isValidInternationalPhone(trimmedPhone)
+        ? "valid"
+        : !trimmedPhone.startsWith("+") && !trimmedPhone.startsWith("00")
+          ? "missing_country_code"
+          : "invalid";
 
   const handleCopy = async () => {
     if (!info) return;
@@ -90,7 +102,23 @@ export function TempPasswordDialog({ info, onClose }: TempPasswordDialogProps) {
       changePasswordNote: t("whatsappMessage.changePasswordNote"),
     });
 
-    const result = buildWhatsAppShareUrl({ phone, text });
+    if (
+      phoneValidationStatus === "missing_country_code" ||
+      phoneValidationStatus === "invalid"
+    ) {
+      toast.error(
+        phoneValidationStatus === "missing_country_code"
+          ? t("whatsappPhoneMissingCountryCode")
+          : t("whatsappPhoneInvalid"),
+      );
+      phoneInputRef.current?.focus();
+      return;
+    }
+
+    const normalizedPhone = trimmedPhone
+      ? normalizeInternationalPhone(trimmedPhone)
+      : "";
+    const result = buildWhatsAppShareUrl({ phone: normalizedPhone, text });
 
     if ("error" in result) {
       toast.error(
@@ -156,20 +184,21 @@ export function TempPasswordDialog({ info, onClose }: TempPasswordDialogProps) {
           <Label htmlFor="temp-password-whatsapp-phone">
             {t("whatsappPhoneLabel")}
           </Label>
-          <Input
+          <PhoneInput
             ref={phoneInputRef}
             id="temp-password-whatsapp-phone"
-            type="tel"
-            dir="ltr"
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder={t("whatsappPhonePlaceholder")}
+            onChange={setPhone}
+            aria-invalid={
+              phoneValidationStatus === "missing_country_code" ||
+              phoneValidationStatus === "invalid"
+            }
           />
-          {phoneStatus.status === "missing_country_code" ? (
+          {phoneValidationStatus === "missing_country_code" ? (
             <p className="text-xs text-amber-600 dark:text-amber-500">
               {t("whatsappPhoneMissingCountryCode")}
             </p>
-          ) : phoneStatus.status === "invalid" ? (
+          ) : phoneValidationStatus === "invalid" ? (
             <p className="text-xs text-destructive">
               {t("whatsappPhoneInvalid")}
             </p>

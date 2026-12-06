@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -24,10 +24,15 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { PhoneOtpDialog } from "@/components/profile/phone-otp-dialog";
+import {
+  arePhonesEquivalent,
+  normalizeInternationalPhone,
+  optionalPhoneStringSchema,
+  upgradeLegacyPhone,
+} from "@/lib/phone";
 import type { UserProfileView } from "@/types/profile.types";
-
-const PHONE_REGEX = /^[+\d\s\-().]{6,30}$/;
 
 interface PersonalDetailsCardProps {
   profile: UserProfileView;
@@ -51,13 +56,7 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
           .trim()
           .min(2, t("errFullNameMin"))
           .max(120, t("errFullNameMax")),
-        phone: z
-          .string()
-          .trim()
-          .refine(
-            (val) => val.length === 0 || PHONE_REGEX.test(val),
-            t("errPhoneInvalid"),
-          ),
+        phone: optionalPhoneStringSchema(t("errPhoneInvalid")),
       }),
     [t],
   );
@@ -68,14 +67,14 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
     resolver: zodResolver(formSchema),
     defaultValues: {
       full_name: profile.full_name,
-      phone: profile.phone,
+      phone: upgradeLegacyPhone(profile.phone),
     },
   });
 
   useEffect(() => {
     form.reset({
       full_name: profile.full_name,
-      phone: profile.phone,
+      phone: upgradeLegacyPhone(profile.phone),
     });
   }, [profile.full_name, profile.phone, form]);
 
@@ -92,18 +91,21 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
 
   const onSubmit = async (values: FormValues) => {
     const trimmedName = values.full_name.trim();
-    const trimmedPhone = values.phone.trim();
     const currentName = profile.full_name.trim();
-    const currentPhone = profile.phone.trim();
+    const currentPhone = upgradeLegacyPhone(profile.phone);
 
     const nameChanged = trimmedName !== currentName;
-    const phoneChanged = trimmedPhone !== currentPhone;
+    const phoneChanged = !arePhonesEquivalent(values.phone, profile.phone);
 
     if (!nameChanged && !phoneChanged) {
       return;
     }
 
-    if (phoneChanged && !PHONE_REGEX.test(trimmedPhone)) {
+    const normalizedNewPhone = phoneChanged
+      ? normalizeInternationalPhone(values.phone)
+      : null;
+
+    if (phoneChanged && !normalizedNewPhone) {
       form.setError("phone", { message: t("errPhoneInvalid") });
       return;
     }
@@ -125,8 +127,8 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
       }
     }
 
-    if (phoneChanged) {
-      const otpResult = await requestOtpMutation.mutateAsync(trimmedPhone);
+    if (phoneChanged && normalizedNewPhone) {
+      const otpResult = await requestOtpMutation.mutateAsync(normalizedNewPhone);
       if (!otpResult.success) {
         toast.error(
           otpResult.code === "rate_limited"
@@ -137,7 +139,7 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
       }
       toast.success(t("toastOtpSent"));
       setPendingOtp({
-        newPhone: trimmedPhone,
+        newPhone: normalizedNewPhone,
         maskedEmail: otpResult.maskedEmail,
       });
     }
@@ -158,7 +160,9 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
 
   const handleOtpCancel = () => {
     setPendingOtp(null);
-    form.setValue("phone", profile.phone, { shouldDirty: false });
+    form.setValue("phone", upgradeLegacyPhone(profile.phone), {
+      shouldDirty: false,
+    });
   };
 
   return (
@@ -222,12 +226,19 @@ export function PersonalDetailsCard({ profile }: PersonalDetailsCardProps) {
                   {t("phoneOtpBadge")}
                 </Badge>
               </div>
-              <Input
-                id="profile-phone"
-                dir="ltr"
-                placeholder={t("placeholderPhone")}
-                disabled={isSubmitting}
-                {...form.register("phone")}
+              <Controller
+                name="phone"
+                control={form.control}
+                render={({ field }) => (
+                  <PhoneInput
+                    id="profile-phone"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(form.formState.errors.phone)}
+                  />
+                )}
               />
               <p className="text-xs text-muted-foreground">
                 {t("phoneOtpHint")}

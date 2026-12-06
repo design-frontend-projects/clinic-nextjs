@@ -32,7 +32,9 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useForm } from "react-hook-form";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   branchSchema,
@@ -116,6 +118,7 @@ export function BranchManagement({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -152,7 +155,7 @@ export function BranchManagement({
       id: branch.id,
       name: branch.name,
       address: branch.address ?? "",
-      phone: branch.phone ?? "",
+      phone: upgradeLegacyPhone(branch.phone),
       status: branch.status,
     });
     setIsOpen(true);
@@ -296,7 +299,24 @@ export function BranchManagement({
             </div>
             <div className="space-y-2">
               <Label htmlFor="owner_branch_phone">{t("formPhone")}</Label>
-              <Input id="owner_branch_phone" {...register("phone")} />
+              <Controller
+                name="phone"
+                control={control}
+                render={({ field }) => (
+                  <PhoneInput
+                    id="owner_branch_phone"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    aria-invalid={Boolean(errors.phone)}
+                  />
+                )}
+              />
+              {errors.phone && (
+                <p className="text-xs text-destructive">
+                  {errors.phone.message}
+                </p>
+              )}
             </div>
             {editingBranch && (
               <div className="space-y-2">

@@ -46,7 +46,29 @@ erDiagram
     PROVISIONING_JOBS ||--o{ PROVISIONING_JOB_STEPS : "tracks_steps"
     TENANTS ||--o{ TENANT_APPLIED_MIGRATIONS : "migrated_to"
     TENANT_MIGRATION_VERSIONS ||--o{ TENANT_APPLIED_MIGRATIONS : "defines_version"
+
+    CURRENCIES ||--o{ COUNTRIES : "default_currency_for"
+    COUNTRIES ||--o{ CITIES : "contains"
+    CURRENCIES ||--o{ TENANTS : "default_currency"
+    COUNTRIES ||--o{ TENANTS : "located_in"
+    CITIES ||--o{ TENANTS : "based_in"
+    COUNTRIES ||--o{ TENANT_REGISTRATIONS : "applicant_country"
+    CITIES ||--o{ TENANT_REGISTRATIONS : "applicant_city"
+    COUNTRIES ||--o{ TAX_CONFIGURATIONS : "tax_jurisdiction"
+    CURRENCIES ||--o{ SUBSCRIPTION_PLANS : "priced_in_code"
+    CURRENCIES ||--o{ TENANT_SUBSCRIPTIONS : "billed_in_code"
+    CURRENCIES ||--o{ BILLING_INVOICES : "invoiced_in_code"
+    CURRENCIES ||--o{ BILLING_PAYMENTS : "paid_in_code"
+    CURRENCIES ||--o{ BILLING_REFUNDS : "refunded_in_code"
+    CURRENCIES ||--o{ FAILED_PAYMENT_ATTEMPTS : "attempted_in_code"
 ```
+
+### Module F: Global Reference Data (`currencies`, `countries`, `cities`)
+
+- **`clinic_core.currencies`**: ISO-4217 currency catalog (`code`, `numeric_code`, bilingual `name`/`name_ar`, `symbol`/`symbol_ar`, `symbol_position`, `decimal_digits` 0–4, `is_default` enforced by partial unique index `currencies_single_default_uq`, `is_active`, `display_order`). Referenced by `countries.default_currency_id`, `tenants.default_currency_id`, and all 6 platform billing tables via `currency -> currencies.code`.
+- **`clinic_core.countries`**: ISO-3166-1 country catalog (`iso2`, `iso3`, `numeric_code`, bilingual `name`/`name_ar`, `native_name`, E.164 `phone_code`, `flag_emoji`, `region`, `subregion`, `default_currency_id`, `default_timezone`, optional center `latitude`/`longitude` `DECIMAL(9,6)`).
+- **`clinic_core.cities`**: City catalog per country (`country_id`, unique `(country_id, slug)`, bilingual `name`/`name_ar`, optional `state_region`/`state_region_ar`, required `latitude` `[-90, 90]` & `longitude` `[-180, 180]` `DECIMAL(9,6)` with `CHECK` constraints and composite `(latitude, longitude)` index, `timezone`, `postal_code_prefix`, `is_capital`).
+- **Consistency Guard**: `clinic_core.enforce_city_matches_country()` trigger on `tenants` and `tenant_registrations` auto-fills `country_id` from `city_id` or rejects mismatched `(country_id, city_id)` pairs.
 
 ---
 

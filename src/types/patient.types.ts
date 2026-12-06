@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { patients } from "@prisma/client";
+import { optionalPhoneSchema, requiredPhoneSchema } from "@/lib/phone";
 
 export const patientGenderEnum = z.enum(["male", "female", "other"]);
 export type PatientGender = z.infer<typeof patientGenderEnum>;
@@ -37,6 +38,7 @@ export interface PatientValidationMessages {
   firstNameRequired: string;
   lastNameRequired: string;
   emailInvalid: string;
+  phoneInvalid: string;
 }
 
 const optionalTrimmedString = () => z.string().trim().optional().or(z.literal(""));
@@ -64,7 +66,7 @@ export function buildPatientFormSchema(
       .email(messages?.emailInvalid ?? "Please enter a valid email address")
       .optional()
       .or(z.literal("")),
-    phone: z.string().trim().optional(),
+    phone: optionalPhoneSchema(messages?.phoneInvalid),
     gender: patientGenderEnum.optional(),
     date_of_birth: z.string().optional(),
     address: z.string().trim().optional(),
@@ -77,7 +79,7 @@ export function buildPatientFormSchema(
     occupation: optionalTrimmedString(),
     blood_type: patientBloodTypeEnum.optional(),
     // Extended contact fields
-    secondary_phone: optionalTrimmedString(),
+    secondary_phone: optionalPhoneSchema(messages?.phoneInvalid),
     preferred_contact_method: patientContactMethodEnum.optional(),
     preferred_language: z.enum(["en", "ar"]).optional(),
     // Structured address fields
@@ -93,8 +95,8 @@ export function buildPatientFormSchema(
     // Emergency contact fields
     emergency_contact_name: optionalTrimmedString(),
     emergency_contact_relationship: optionalTrimmedString(),
-    emergency_contact_phone: optionalTrimmedString(),
-    emergency_contact_alt_phone: optionalTrimmedString(),
+    emergency_contact_phone: optionalPhoneSchema(messages?.phoneInvalid),
+    emergency_contact_alt_phone: optionalPhoneSchema(messages?.phoneInvalid),
     emergency_contact_notes: optionalTrimmedString(),
     registration_source: optionalTrimmedString(),
   });
@@ -202,8 +204,8 @@ export type PatientConditionInput = z.infer<typeof patientConditionSchema>;
 export const patientGuardianSchema = z.object({
   full_name: z.string().trim().min(1, "Guardian full name is required"),
   relationship: z.string().trim().min(1, "Relationship is required"),
-  phone: z.string().trim().min(1, "Phone number is required"),
-  alt_phone: optionalTrimmedString(),
+  phone: requiredPhoneSchema("Please enter a valid phone number"),
+  alt_phone: optionalPhoneSchema("Please enter a valid phone number"),
   email: z
     .string()
     .trim()

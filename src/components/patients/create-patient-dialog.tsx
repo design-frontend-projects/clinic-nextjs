@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { differenceInYears, format, parse } from "date-fns";
 import { useTranslations } from "next-intl";
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import {
   Dialog,
   DialogContent,
@@ -90,6 +91,7 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
         firstNameRequired: t("errFirstNameRequired"),
         lastNameRequired: t("errLastNameRequired"),
         emailInvalid: t("errEmailInvalid"),
+        phoneInvalid: t("phoneInvalid"),
       }),
     [t],
   );
@@ -316,11 +318,18 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="patient-phone">{t("phone")}</Label>
-                  <Input
-                    id="patient-phone"
-                    dir="ltr"
-                    {...form.register("phone")}
-                    placeholder={t("phonePlaceholder")}
+                  <Controller
+                    name="phone"
+                    control={form.control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        id="patient-phone"
+                        value={field.value}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                        aria-invalid={Boolean(form.formState.errors.phone)}
+                      />
+                    )}
                   />
                   {form.formState.errors.phone && (
                     <p className="text-xs text-destructive">
@@ -443,11 +452,26 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="patient-secondary-phone">{t("secondaryPhone")}</Label>
-                      <Input
-                        id="patient-secondary-phone"
-                        dir="ltr"
-                        {...form.register("secondary_phone")}
+                      <Controller
+                        name="secondary_phone"
+                        control={form.control}
+                        render={({ field }) => (
+                          <PhoneInput
+                            id="patient-secondary-phone"
+                            value={field.value}
+                            onChange={field.onChange}
+                            onBlur={field.onBlur}
+                            aria-invalid={Boolean(
+                              form.formState.errors.secondary_phone,
+                            )}
+                          />
+                        )}
                       />
+                      {form.formState.errors.secondary_phone && (
+                        <p className="text-xs text-destructive">
+                          {form.formState.errors.secondary_phone.message}
+                        </p>
+                      )}
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="patient-marital-status">{t("maritalStatus")}</Label>
@@ -494,11 +518,26 @@ export function CreatePatientDialog({ onCreated }: CreatePatientDialogProps) {
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="patient-ec-phone">{t("emergencyPhone")}</Label>
-                        <Input
-                          id="patient-ec-phone"
-                          dir="ltr"
-                          {...form.register("emergency_contact_phone")}
+                        <Controller
+                          name="emergency_contact_phone"
+                          control={form.control}
+                          render={({ field }) => (
+                            <PhoneInput
+                              id="patient-ec-phone"
+                              value={field.value}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                              aria-invalid={Boolean(
+                                form.formState.errors.emergency_contact_phone,
+                              )}
+                            />
+                          )}
                         />
+                        {form.formState.errors.emergency_contact_phone && (
+                          <p className="text-xs text-destructive">
+                            {form.formState.errors.emergency_contact_phone.message}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

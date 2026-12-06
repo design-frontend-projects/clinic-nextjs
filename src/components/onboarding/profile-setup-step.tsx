@@ -1,11 +1,13 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { User, Mail, Phone, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import { profileSchema, type ProfileFormData } from "@/types/onboarding.types";
 import { useTranslations } from "next-intl";
 
@@ -23,6 +25,7 @@ export function ProfileSetupStep({
   const t = useTranslations("onboarding.profileStep");
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<ProfileFormData>({
@@ -30,7 +33,7 @@ export function ProfileSetupStep({
     defaultValues: {
       full_name: defaultValues?.full_name ?? "",
       email: defaultValues?.email ?? "",
-      phone: defaultValues?.phone ?? "",
+      phone: upgradeLegacyPhone(defaultValues?.phone),
       role: "admin",
       specialty: defaultValues?.specialty ?? "",
     },
@@ -77,11 +80,22 @@ export function ProfileSetupStep({
           <Phone className="h-4 w-4 text-muted-foreground" />
           {t("phoneLabel")}
         </Label>
-        <Input
-          id="phone"
-          placeholder="+1 (555) 123-4567"
-          {...register("phone")}
+        <Controller
+          name="phone"
+          control={control}
+          render={({ field }) => (
+            <PhoneInput
+              id="phone"
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              aria-invalid={Boolean(errors.phone)}
+            />
+          )}
         />
+        {errors.phone && (
+          <p className="text-xs text-destructive">{errors.phone.message}</p>
+        )}
       </div>
 
       {/* Specialty */}

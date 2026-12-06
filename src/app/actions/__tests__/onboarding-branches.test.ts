@@ -196,19 +196,19 @@ describe("saveOnboardingBranchesStep", () => {
         id: BRANCH_2,
         name: "Maadi",
         address: null,
-        phone: "555-2222",
+        phone: "+201001234567",
       });
 
     const res = await saveOnboardingBranchesStep([
       { name: "Downtown", address: "Addr 1" },
-      { name: "Maadi", phone: "555-2222" },
+      { name: "Maadi", phone: "+201001234567" },
     ]);
 
     expect(res).toEqual({
       success: true,
       branches: [
         { id: BRANCH_1, name: "Downtown", address: "Addr 1", phone: "" },
-        { id: BRANCH_2, name: "Maadi", address: "", phone: "555-2222" },
+        { id: BRANCH_2, name: "Maadi", address: "", phone: "+201001234567" },
       ],
     });
     expect(prismaMock._tx.branches.create).toHaveBeenCalledTimes(2);

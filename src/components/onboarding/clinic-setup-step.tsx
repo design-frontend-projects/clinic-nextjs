@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Building2,
@@ -18,6 +18,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import {
   Select,
   SelectContent,
@@ -83,6 +85,7 @@ export function ClinicSetupStep({
 
   const {
     register,
+    control,
     handleSubmit,
     setValue,
     watch,
@@ -93,7 +96,7 @@ export function ClinicSetupStep({
       name: defaultValues?.name ?? "",
       registration_number: defaultValues?.registration_number ?? "",
       email: defaultValues?.email ?? "",
-      phone: defaultValues?.phone ?? "",
+      phone: upgradeLegacyPhone(defaultValues?.phone),
       subscription_plan: defaultValues?.subscription_plan ?? "free",
       specialty_id: defaultValues?.specialty_id,
       is_primary: defaultValues?.is_primary ?? true,
@@ -243,11 +246,22 @@ export function ClinicSetupStep({
             <Phone className="h-4 w-4 text-muted-foreground" />
             {t("phone")}
           </Label>
-          <Input
-            id="clinic_phone"
-            placeholder={t("phonePlaceholder")}
-            {...register("phone")}
+          <Controller
+            name="phone"
+            control={control}
+            render={({ field }) => (
+              <PhoneInput
+                id="clinic_phone"
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                aria-invalid={Boolean(errors.phone)}
+              />
+            )}
           />
+          {errors.phone && (
+            <p className="text-xs text-destructive">{errors.phone.message}</p>
+          )}
         </div>
       </div>
 

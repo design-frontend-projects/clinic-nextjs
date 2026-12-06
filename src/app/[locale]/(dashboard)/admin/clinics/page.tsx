@@ -35,9 +35,11 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { upgradeLegacyPhone } from "@/lib/phone";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   clinicSchema,
@@ -101,6 +103,7 @@ export default function ClinicAdminPage() {
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -129,6 +132,7 @@ export default function ClinicAdminPage() {
 
   const {
     register: registerQuickBranch,
+    control: quickBranchControl,
     handleSubmit: handleQuickBranchSubmit,
     reset: resetQuickBranch,
     formState: { errors: quickBranchErrors },
@@ -227,7 +231,7 @@ export default function ClinicAdminPage() {
       name: clinic.name,
       registration_number: clinic.registration_number ?? "",
       email: clinic.email ?? "",
-      phone: clinic.phone ?? "",
+      phone: upgradeLegacyPhone(clinic.phone),
       subscription_plan: clinic.subscription_plan ?? "trial",
       specialty_id: clinic.specialty_id ?? null,
       status:
@@ -542,7 +546,24 @@ export default function ClinicAdminPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="phone">{t("form.phone")}</Label>
-                <Input id="phone" {...register("phone")} />
+                <Controller
+                  name="phone"
+                  control={control}
+                  render={({ field }) => (
+                    <PhoneInput
+                      id="phone"
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      aria-invalid={Boolean(errors.phone)}
+                    />
+                  )}
+                />
+                {errors.phone && (
+                  <p className="text-xs text-destructive">
+                    {errors.phone.message}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -645,10 +666,24 @@ export default function ClinicAdminPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="quick_branch_phone">{tBranch("formPhone")}</Label>
-              <Input
-                id="quick_branch_phone"
-                {...registerQuickBranch("phone")}
+              <Controller
+                name="phone"
+                control={quickBranchControl}
+                render={({ field }) => (
+                  <PhoneInput
+                    id="quick_branch_phone"
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    aria-invalid={Boolean(quickBranchErrors.phone)}
+                  />
+                )}
               />
+              {quickBranchErrors.phone && (
+                <p className="text-xs text-destructive">
+                  {quickBranchErrors.phone.message}
+                </p>
+              )}
             </div>
             <Button
               type="submit"

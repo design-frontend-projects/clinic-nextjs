@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "@/lib/phone";
 import type {
   TenantOwnerProfileRecord,
   TenantSubscriptionRecord,
@@ -13,7 +14,7 @@ export const createTenantSchema = z.object({
   owner: z.object({
     full_name: z.string().min(2, "Owner name must be at least 2 characters"),
     email: z.string().email("Enter a valid owner email"),
-    phone: z.string().optional().or(z.literal("")),
+    phone: optionalPhoneSchema(),
   }),
   clinic: z.object({
     name: z.string().min(2, "Clinic name must be at least 2 characters"),
@@ -23,14 +24,14 @@ export const createTenantSchema = z.object({
       .email("Enter a valid clinic email")
       .optional()
       .or(z.literal("")),
-    phone: z.string().optional().or(z.literal("")),
+    phone: optionalPhoneSchema(),
     specialty_id: z.string().uuid().optional().or(z.literal("")),
   }),
   plan_id: z.string().uuid("Select a subscription plan"),
   branch: z.object({
     name: z.string().min(1, "Branch name is required").default("Main Branch"),
     address: z.string().optional().or(z.literal("")),
-    phone: z.string().optional().or(z.literal("")),
+    phone: optionalPhoneSchema(),
   }),
   specialtyIds: z.array(z.string().uuid()).optional().default([]),
 });
