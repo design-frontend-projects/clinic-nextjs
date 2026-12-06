@@ -29,6 +29,26 @@ export const CRITICAL_TENANT_TABLES = [
 
 export const MIN_EXPECTED_TENANT_TABLES = 61;
 
+export const REQUIRED_TENANT_SECURITY_FUNCTIONS = [
+  "current_profile_id",
+  "is_tenant_admin",
+  "is_active_tenant_staff",
+  "user_has_clinic_access",
+  "user_is_patient",
+] as const;
+
+export const REQUIRED_TENANT_BUSINESS_FUNCTIONS = [
+  "set_updated_at",
+  "claim_document_number",
+  "fn_patients_assign_number",
+  "enforce_profile_branch_clinic",
+  "enforce_profile_branch_row_clinic",
+  "prevent_invoice_delete",
+  "prevent_invoice_history_mutation",
+  "seed_tenant_default_rbac",
+  "trg_fn_clinics_seed_default_rbac",
+] as const;
+
 export interface SchemaVerificationOptions {
   readonly expectedVersion?: string;
   readonly requireOperationalSeed?: boolean;
@@ -43,6 +63,10 @@ export interface SchemaVerificationResult {
   readonly tableCount: number;
   readonly missingCriticalTables: readonly string[];
   readonly rlsDisabledTables: readonly string[];
+  readonly tablesWithoutPolicies: readonly string[];
+  readonly permissiveTruePolicies: readonly string[];
+  readonly missingFunctions: readonly string[];
+  readonly mutableSearchPathFunctions: readonly string[];
   readonly exposedGrantsCount: number;
   readonly hasDefaultConfig: boolean;
   readonly hasPrimaryClinic: boolean;
@@ -66,6 +90,10 @@ function failResult(
     tableCount: 0,
     missingCriticalTables: [...CRITICAL_TENANT_TABLES],
     rlsDisabledTables: [],
+    tablesWithoutPolicies: [],
+    permissiveTruePolicies: [],
+    missingFunctions: [],
+    mutableSearchPathFunctions: [],
     exposedGrantsCount: 0,
     hasDefaultConfig: false,
     hasPrimaryClinic: false,
@@ -166,6 +194,90 @@ export async function verifyTenantSchema(
     errors.push(
       `Schema "${validatedSchema}" has ${exposedGrantsCount} exposed privilege grant(s) to PUBLIC/anon/authenticated.`,
     );
+  }
+
+  let tablesWithoutPolicies: string[] = [];
+  let permissiveTruePolicies: string[] = [];
+  let missingFunctions: string[] = [];
+  let mutableSearchPathFunctions: string[] = [];
+
+  if (Number.parseInt(expectedVersion, 10) >= 2) {
+    const policiesRes = await client.query<{
+      tablename: string;
+      policyname: string;
+      qual: string | null;
+      with_check: string | null;
+    }>(
+      `SELECT tablename, policyname, qual, with_check
+         FROM pg_policies
+        WHERE schemaname = $1
+        ORDER BY tablename ASC, policyname ASC`,
+      [validatedSchema],
+    );
+
+    const coveredTables = new Set(policiesRes.rows.map((r) => r.tablename));
+    tablesWithoutPolicies = tablesRes.rows
+      .map((r) => r.tablename)
+      .filter((t) => !coveredTables.has(t));
+
+    if (tablesWithoutPolicies.length > 0) {
+      errors.push(
+        `Tables without RLS policies in "${validatedSchema}": ${tablesWithoutPolicies.join(", ")}.`,
+      );
+    }
+
+    permissiveTruePolicies = policiesRes.rows
+      .filter((r) => {
+        const q = (r.qual ?? "").trim().toLowerCase();
+        const wc = (r.with_check ?? "").trim().toLowerCase();
+        return q === "true" || wc === "true";
+      })
+      .map((r) => `${r.tablename}.${r.policyname}`);
+
+    if (permissiveTruePolicies.length > 0) {
+      errors.push(
+        `Overly permissive USING/WITH CHECK (true) RLS policies in "${validatedSchema}": ${permissiveTruePolicies.join(", ")}.`,
+      );
+    }
+
+    const procsRes = await client.query<{
+      proname: string;
+      proconfig: string[] | null;
+    }>(
+      `SELECT p.proname, p.proconfig
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = $1
+        ORDER BY p.proname ASC`,
+      [validatedSchema],
+    );
+
+    const presentProcs = new Set(procsRes.rows.map((r) => r.proname));
+    const requiredProcs = [
+      ...REQUIRED_TENANT_SECURITY_FUNCTIONS,
+      ...REQUIRED_TENANT_BUSINESS_FUNCTIONS,
+    ];
+    missingFunctions = requiredProcs.filter((fn) => !presentProcs.has(fn));
+
+    if (missingFunctions.length > 0) {
+      errors.push(
+        `Missing required tenant functions in "${validatedSchema}": ${missingFunctions.join(", ")}.`,
+      );
+    }
+
+    mutableSearchPathFunctions = procsRes.rows
+      .filter(
+        (r) =>
+          !Array.isArray(r.proconfig) ||
+          !r.proconfig.some((cfg) => cfg.startsWith("search_path=")),
+      )
+      .map((r) => r.proname);
+
+    if (mutableSearchPathFunctions.length > 0) {
+      errors.push(
+        `Tenant functions with mutable search_path in "${validatedSchema}": ${mutableSearchPathFunctions.join(", ")}.`,
+      );
+    }
   }
 
   let appliedVersion: string | null = null;
@@ -295,6 +407,10 @@ export async function verifyTenantSchema(
     tableCount,
     missingCriticalTables,
     rlsDisabledTables,
+    tablesWithoutPolicies,
+    permissiveTruePolicies,
+    missingFunctions,
+    mutableSearchPathFunctions,
     exposedGrantsCount,
     hasDefaultConfig,
     hasPrimaryClinic,

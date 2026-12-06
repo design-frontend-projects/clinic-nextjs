@@ -59,7 +59,7 @@ export function getTenantMigrations(
     seenVersions.add(version);
 
     const filePath = path.join(TENANT_MIGRATIONS_DIR, filename);
-    const sqlTemplate = readFileSync(filePath, "utf8");
+    const sqlTemplate = readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
     const checksum = createHash("sha256").update(sqlTemplate, "utf8").digest("hex");
 
     descriptors.push({

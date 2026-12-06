@@ -24,7 +24,10 @@ const TENANT_ID_1 = "11111111-1111-4111-8111-111111111111";
 const TENANT_ID_2 = "22222222-2222-4222-8222-222222222222";
 
 describe("tenant-migration-runner", () => {
-  const initialChecksum = getTenantMigrations()[0].checksum;
+  const migrations = getTenantMigrations();
+  const initialChecksum = migrations[0].checksum;
+  const allVersions = migrations.map((m) => m.version);
+  const latestVersion = migrations[migrations.length - 1].version;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -57,7 +60,12 @@ describe("tenant-migration-runner", () => {
       query: vi.fn(async (sql: string) => {
         queries.push(sql);
         if (sql.includes('FROM clinic_core."tenant_migration_versions"')) {
-          return { rows: [{ version: "0001", checksum: initialChecksum }] };
+          return {
+            rows: migrations.map((m) => ({
+              version: m.version,
+              checksum: m.checksum,
+            })),
+          };
         }
         if (sql.includes('FROM clinic_core."tenant_applied_migrations"')) {
           return { rows: [] };
@@ -71,9 +79,9 @@ describe("tenant-migration-runner", () => {
       schemaName: "alpha_clinic_schema",
     });
 
-    expect(result.appliedVersions).toEqual(["0001"]);
+    expect(result.appliedVersions).toEqual(allVersions);
     expect(result.skippedVersions).toEqual([]);
-    expect(result.currentVersion).toBe("0001");
+    expect(result.currentVersion).toBe(latestVersion);
     expect(queries.some((q) => q.includes("pg_advisory_lock"))).toBe(true);
     expect(queries.some((q) => q.includes("pg_advisory_unlock"))).toBe(true);
     expect(queries.some((q) => q.includes('UPDATE clinic_core."tenants"'))).toBe(
@@ -87,10 +95,20 @@ describe("tenant-migration-runner", () => {
       query: vi.fn(async (sql: string) => {
         queries.push(sql);
         if (sql.includes('FROM clinic_core."tenant_migration_versions"')) {
-          return { rows: [{ version: "0001", checksum: initialChecksum }] };
+          return {
+            rows: migrations.map((m) => ({
+              version: m.version,
+              checksum: m.checksum,
+            })),
+          };
         }
         if (sql.includes('FROM clinic_core."tenant_applied_migrations"')) {
-          return { rows: [{ version: "0001", checksum: initialChecksum }] };
+          return {
+            rows: migrations.map((m) => ({
+              version: m.version,
+              checksum: m.checksum,
+            })),
+          };
         }
         return { rows: [] };
       }),
@@ -102,7 +120,7 @@ describe("tenant-migration-runner", () => {
     });
 
     expect(result.appliedVersions).toEqual([]);
-    expect(result.skippedVersions).toEqual(["0001"]);
+    expect(result.skippedVersions).toEqual(allVersions);
     expect(queries.some((q) => q.includes("CREATE SCHEMA IF NOT EXISTS"))).toBe(
       false,
     );
@@ -167,7 +185,10 @@ describe("tenant-migration-runner", () => {
       if (sql.includes('FROM clinic_core."tenant_applied_migrations"')) {
         const tenantId = params?.[0];
         return {
-          rows: tenantId === TENANT_ID_1 ? [{ version: "0001" }] : [],
+          rows:
+            tenantId === TENANT_ID_1
+              ? allVersions.map((version) => ({ version }))
+              : [],
         };
       }
       return { rows: [] };
@@ -179,7 +200,7 @@ describe("tenant-migration-runner", () => {
     expect(dryReport.failed).toBe(0);
     expect(dryReport.results[0].status).toBe("up_to_date");
     expect(dryReport.results[1].status).toBe("dry_run_pending");
-    expect(dryReport.results[1].pendingVersions).toEqual(["0001"]);
+    expect(dryReport.results[1].pendingVersions).toEqual(allVersions);
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });
