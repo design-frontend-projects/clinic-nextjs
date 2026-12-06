@@ -6,6 +6,21 @@ import { Pool, type PoolConfig } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { softDeleteExtension } from "./prisma-soft-delete";
 import { transientRetryExtension } from "./prisma-retry";
+import {
+  buildPoolConfig,
+  DEFAULT_PG_CONNECTION_TIMEOUT_MS,
+  DEFAULT_PG_IDLE_TIMEOUT_MS,
+  DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS,
+  DEFAULT_PG_POOL_MAX,
+} from "./db/pool";
+
+export {
+  buildPoolConfig,
+  DEFAULT_PG_CONNECTION_TIMEOUT_MS,
+  DEFAULT_PG_IDLE_TIMEOUT_MS,
+  DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS,
+  DEFAULT_PG_POOL_MAX,
+};
 
 // Setup adapter inside PrismaClient to fulfill Prisma 7 requirements
 const rawDatabaseUrl = process.env.DATABASE_URL?.trim();
@@ -43,40 +58,7 @@ warnIfDatabaseUrlSuspicious(rawDatabaseUrl);
 
 const isProduction = process.env.NODE_ENV === "production";
 
-export const DEFAULT_PG_POOL_MAX = 10;
-export const DEFAULT_PG_IDLE_TIMEOUT_MS = 60_000;
-export const DEFAULT_PG_CONNECTION_TIMEOUT_MS = 15_000;
-export const DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS = 10_000;
-
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  const trimmed = raw?.trim();
-  if (!trimmed || !/^\d+$/.test(trimmed)) return fallback;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-/**
- * Build pg.Pool configuration from environment variables with resilient defaults
- * for Supabase PgBouncer/Supavisor connections.
- */
-export function buildPoolConfig(
-  env: Record<string, string | undefined> = process.env,
-): PoolConfig {
-  return {
-    connectionString: env.DATABASE_URL?.trim() ?? "",
-    max: parsePositiveInt(env.PG_POOL_MAX, DEFAULT_PG_POOL_MAX),
-    idleTimeoutMillis: parsePositiveInt(
-      env.PG_IDLE_TIMEOUT_MS,
-      DEFAULT_PG_IDLE_TIMEOUT_MS,
-    ),
-    connectionTimeoutMillis: parsePositiveInt(
-      env.PG_CONNECTION_TIMEOUT_MS,
-      DEFAULT_PG_CONNECTION_TIMEOUT_MS,
-    ),
-    keepAlive: true,
-    keepAliveInitialDelayMillis: DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS,
-  };
-}
+// Pool config defaults and builder are imported from ./db/pool above.
 
 const globalForPrisma = globalThis as unknown as {
   prismaPool: Pool | undefined;

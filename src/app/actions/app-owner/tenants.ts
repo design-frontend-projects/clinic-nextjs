@@ -1,25 +1,28 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { evictTenantPrisma } from "@/lib/db/tenant-prisma";
 import { requireAppOwner } from "@/lib/app-owner-auth";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
-import { ClinicStatus, UserStatus } from "@prisma/client";
 import {
   createUserAccount,
   rollbackAuthUser,
   sendSetPasswordLink,
 } from "@/lib/invitations";
-import { syncDoctorSpecialties } from "@/lib/doctor-specialties";
+import { checkTenantOwnerEmailInCore } from "@/lib/provisioning/tenant-existence";
 import {
-  planToLegacyTier,
-  subscriptionWindow,
-} from "@/lib/subscription-provisioning";
+  approveTenantRegistration,
+  createDirectTenantInCore,
+  rejectTenantRegistration,
+} from "@/lib/provisioning/registration-service";
 import {
-  fetchTenantAccountSnapshot,
-  resolveTenantOwnerAuthId,
-} from "@/lib/tenant-subscription-snapshot";
+  processProvisioningJobById,
+  retryFailedProvisioning,
+} from "@/lib/provisioning/provisioning-worker";
+import { subscriptionWindow } from "@/lib/subscription-provisioning";
 import {
+  normalizePlatformPaymentStatus,
   tenantSubscriptionSchema,
   type TenantOwnerProfileRecord,
   type TenantSubscriptionData,
@@ -37,73 +40,145 @@ import {
   type RejectTenantRequestData,
 } from "@/types/tenant-request.types";
 
+function mapCorePaymentStatusToUi(status: string | null | undefined): string {
+  return status === "succeeded" ? "paid" : String(status ?? "pending");
+}
+
+async function resolveCoreTenantId(tenantOrOwnerAuthId: string): Promise<string | null> {
+  const directTenant = await prismaCore.tenants.findUnique({
+    where: { id: tenantOrOwnerAuthId },
+    select: { id: true },
+  });
+  if (directTenant) return directTenant.id;
+
+  const ownerUser = await prismaCore.users.findUnique({
+    where: { auth_user_id: tenantOrOwnerAuthId },
+    select: {
+      owned_tenants: {
+        select: { id: true },
+        orderBy: { created_at: "asc" },
+        take: 1,
+      },
+    },
+  });
+  return ownerUser?.owned_tenants[0]?.id ?? null;
+}
+
+async function buildCoreTenantSnapshot(coreTenantId: string): Promise<{
+  subscription: TenantSubscriptionRecord | null;
+  profile: TenantOwnerProfileRecord;
+}> {
+  const tenant = await prismaCore.tenants.findUnique({
+    where: { id: coreTenantId },
+    include: {
+      owner: true,
+      registration: true,
+      subscription: { include: { plan: true } },
+    },
+  });
+
+  if (!tenant) {
+    throw new Error(`Tenant ${coreTenantId} not found in clinic_core.`);
+  }
+
+  const sub = tenant.subscription;
+  const serializedSub: TenantSubscriptionRecord | null = sub
+    ? {
+        id: sub.id,
+        tenant_id: sub.tenant_id,
+        plan_id: sub.plan_id,
+        plan: sub.plan
+          ? {
+              id: sub.plan.id,
+              name: sub.plan.name,
+              billing_period: String(sub.plan.billing_period),
+              price: Number(sub.plan.price),
+              currency: sub.plan.currency,
+            }
+          : null,
+        start_date: sub.start_date.toISOString(),
+        end_date: sub.end_date?.toISOString() ?? null,
+        renewal_date: sub.renewal_date?.toISOString() ?? null,
+        activated_at: sub.activated_at?.toISOString() ?? null,
+        grace_period_days: Number(sub.grace_period_days ?? 7),
+        status: String(sub.status),
+        billing_cycle: String(sub.billing_cycle),
+        price: Number(sub.price),
+        discount:
+          sub.discount_amount == null ? null : Number(sub.discount_amount),
+        currency: sub.currency,
+        payment_status: mapCorePaymentStatusToUi(sub.payment_status),
+        payment_reference: sub.payment_reference ?? null,
+        notes: sub.notes ?? null,
+        created_at: sub.created_at.toISOString(),
+        updated_at: sub.updated_at.toISOString(),
+      }
+    : null;
+
+  const profile: TenantOwnerProfileRecord = {
+    id: tenant.owner.id,
+    auth_user_id: tenant.owner.auth_user_id,
+    tenant_id: tenant.id,
+    clinic_id: tenant.id,
+    branch_id: null,
+    full_name: tenant.owner.full_name ?? null,
+    email: tenant.owner.email ?? null,
+    phone: tenant.owner.phone ?? null,
+    specialty: null,
+    role: "owner",
+    is_owner: true,
+    status: String(tenant.owner.status),
+    is_profile_completed: tenant.status === "active",
+    created_at: tenant.owner.created_at.toISOString(),
+  };
+
+  return { subscription: serializedSub, profile };
+}
+
 /**
- * Fetch all tenants (clinics) with their primary owner and owner-scoped subscription.
+ * Fetch all tenants from `clinic_core` with their owner, registration
+ * (`request_ref`, `schema_name`, `requested_plan`), subscription, and latest
+ * provisioning job status.
  */
 export async function getTenants() {
   await requireAppOwner();
 
-  const clinics = await prisma.clinics.findMany({
+  return prismaCore.tenants.findMany({
     include: {
-      staff_profiles: {
-        where: { role: "owner" },
+      owner: true,
+      registration: {
+        include: { requested_plan: true },
+      },
+      subscription: {
+        include: { plan: true },
+      },
+      provisioning_jobs: {
+        orderBy: { created_at: "desc" },
         take: 1,
       },
       _count: {
-        select: { staff_profiles: true, patients: true },
+        select: { memberships: true },
       },
     },
     orderBy: { created_at: "desc" },
   });
-
-  const ownerAuthIds = Array.from(
-    new Set(
-      clinics
-        .map((c) => c.auth_user_id ?? c.staff_profiles[0]?.auth_user_id ?? null)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-
-  const subscriptions =
-    ownerAuthIds.length > 0
-      ? await prisma.tenant_subscriptions.findMany({
-          where: { tenant_id: { in: ownerAuthIds } },
-          include: { plan: true },
-        })
-      : [];
-
-  const subByOwnerAuthId = new Map(
-    subscriptions.map((sub) => [sub.tenant_id, sub]),
-  );
-
-  return clinics.map((clinic) => {
-    const ownerAuthId =
-      clinic.auth_user_id ?? clinic.staff_profiles[0]?.auth_user_id ?? null;
-    return {
-      ...clinic,
-      tenant_subscription: ownerAuthId
-        ? (subByOwnerAuthId.get(ownerAuthId) ?? null)
-        : null,
-    };
-  });
 }
 
 /**
- * Create a fully provisioned tenant (clinic + owner account) in one step,
- * bypassing the public sign-up / onboarding wizard. Mirrors everything the
- * wizard writes (see src/app/actions/onboarding.ts): clinic, owner profile
- * link, tenant subscription, main branch, optional doctor specialties, and
- * both onboarding-complete flags — so the owner lands straight on /admin.
- *
- * The auth user is created via the Supabase admin API with a temp password
- * (returned once to the app-owner); a set-password email is sent best-effort.
+ * Create a fully provisioned tenant (core registry + owner account + isolated
+ * tenant schema) in one step, bypassing the public sign-up / onboarding wizard.
  */
 export async function createTenant(
   data: CreateTenantFormData,
-): Promise<CreateTenantResult> {
+): Promise<
+  | (CreateTenantResult & {
+      schemaName?: string;
+      provisioningStatus?: string;
+      provisioningError?: string;
+    })
+  | { error: string }
+> {
   const admin = await requireAppOwner();
-  // requireAppOwner currently also admits clinic owners (role "owner");
-  // tenant provisioning uses the Supabase admin API, so gate it strictly.
   if (admin.role !== "app_owner") {
     return { error: "Only the platform app-owner can create tenants." };
   }
@@ -115,56 +190,38 @@ export async function createTenant(
   const input = parsed.data;
   const ownerEmail = input.owner.email.trim().toLowerCase();
 
-  let plan: Awaited<
-    ReturnType<typeof prisma.subscription_plans.findFirst>
-  > = null;
+  let planId: string | null = null;
   let validSpecialtyIds: string[] = [];
-  let duplicateEmail = false;
   try {
-    // Global duplicate guard — covers existing tenant owners AND self-service
-    // sign-ups that never finished onboarding (profile exists, tenant_id NULL).
-    const existingProfile = await prisma.profiles.findFirst({
-      where: { email: { equals: ownerEmail, mode: "insensitive" } },
+    const emailCheck = await checkTenantOwnerEmailInCore(ownerEmail, {
+      cleanupOrphan: true,
+    });
+    if (emailCheck.exists) {
+      return { error: emailCheck.message };
+    }
+
+    const plan = await prismaCore.subscription_plans.findFirst({
+      where: { id: input.plan_id, status: "active", deleted_at: null },
       select: { id: true },
     });
-    duplicateEmail = Boolean(existingProfile);
+    if (!plan) {
+      return { error: "Selected plan is not available." };
+    }
+    planId = plan.id;
 
-    if (!duplicateEmail) {
-      // Resolve the plan before creating anything so a stale selection fails
-      // clean; invalid/inactive specialty ids are filtered silently (wizard
-      // parity).
-      plan = await prisma.subscription_plans.findFirst({
-        where: { id: input.plan_id, status: "active", deleted_at: null },
-      });
-      if (plan && input.specialtyIds.length) {
-        validSpecialtyIds = (
-          await prisma.specialties.findMany({
-            where: { id: { in: input.specialtyIds }, is_active: true },
-            select: { id: true },
-          })
-        ).map((s) => s.id);
-      }
+    if (input.specialtyIds.length > 0) {
+      validSpecialtyIds = (
+        await prismaCore.specialties.findMany({
+          where: { id: { in: input.specialtyIds }, is_active: true },
+          select: { id: true },
+        })
+      ).map((s) => s.id);
     }
   } catch (error) {
     console.error("Tenant creation pre-flight checks failed:", error);
     return { error: "Failed to validate the tenant data. Please try again." };
   }
 
-  if (duplicateEmail) {
-    return {
-      error:
-        "A user with this email already exists (possibly a pending self-service sign-up). Use a different email or manage the existing account.",
-    };
-  }
-  if (!plan) {
-    return { error: "Selected plan is not available." };
-  }
-  // Const capture so the narrowed type carries into the transaction closure.
-  const activePlan = plan;
-
-  // Auth user first, outside the DB transaction. No tenant_id in the metadata
-  // — the clinic doesn't exist yet, so the on_auth_user_created trigger
-  // creates an unlinked owner profile we update below.
   let authUserId: string;
   let tempPassword: string;
   try {
@@ -175,7 +232,6 @@ export async function createTenant(
     authUserId = created.user.id;
     tempPassword = created.tempPassword;
   } catch (error) {
-    // Also surfaces Supabase's "email already registered" for auth-only orphans.
     return {
       error:
         error instanceof Error
@@ -184,126 +240,28 @@ export async function createTenant(
     };
   }
 
-  let provisioned: {
-    clinicId: string;
-    subscription: TenantSubscriptionRecord;
-    profile: TenantOwnerProfileRecord;
-  };
+  let createdCore: Awaited<ReturnType<typeof createDirectTenantInCore>>;
   try {
-    provisioned = await prisma.$transaction(async (tx) => {
-      const now = new Date();
-
-      const clinic = await tx.clinics.create({
-        data: {
-          auth_user_id: authUserId,
-          is_primary: true,
-          name: input.clinic.name,
-          registration_number: input.clinic.registration_number || null,
-          email: input.clinic.email || null,
-          phone: input.clinic.phone || null,
-          specialty_id: input.clinic.specialty_id || null,
-          subscription_plan: planToLegacyTier(activePlan),
-          // Schema default is "trial"; admin-created tenants start active.
-          status: ClinicStatus.active,
-          activated_at: now,
-          reviewed_by: admin.id,
-          reviewed_at: now,
-          onboarding_completed_at: now,
-        },
-      });
-
-      // The on_auth_user_created trigger pre-created this row; the create
-      // branch only covers environments where the trigger is disabled.
-      const ownerProfileData = {
-        tenant_id: clinic.id,
-        clinic_id: clinic.id,
-        full_name: input.owner.full_name,
-        email: ownerEmail,
-        phone: input.owner.phone || null,
-        role: "owner" as const,
-        is_owner: true,
-        status: UserStatus.active,
-        is_profile_completed: true,
-      };
-      const ownerProfile = await tx.profiles.upsert({
-        where: { auth_user_id: authUserId },
-        update: ownerProfileData,
-        create: { auth_user_id: authUserId, ...ownerProfileData },
-      });
-
-      const { startDate, endDate } = subscriptionWindow(
-        activePlan.billing_period,
-      );
-      await tx.tenant_subscriptions.create({
-        data: {
-          tenant_id: authUserId,
-          plan_id: activePlan.id,
-          start_date: startDate,
-          end_date: endDate,
-          renewal_date: endDate,
-          activated_at: now,
-          grace_period_days: 7,
-          status: "active",
-          billing_cycle: activePlan.billing_period,
-          price: activePlan.price,
-          currency: activePlan.currency,
-          payment_status: "paid",
-          created_by: admin.id,
-        },
-      });
-
-      const mainBranch = await tx.branches.create({
-        data: {
-          owner_id: authUserId,
-          clinic_id: clinic.id,
-          name: input.branch.name || "Main Branch",
-          address: input.branch.address || null,
-          phone: input.branch.phone || null,
-          status: "active",
-        },
-      });
-
-      await tx.clinic_branches.create({
-        data: {
-          clinic_id: clinic.id,
-          branch_id: mainBranch.id,
-          is_primary: true,
-        },
-      });
-
-      if (validSpecialtyIds.length > 0) {
-        await syncDoctorSpecialties(tx, ownerProfile.id, validSpecialtyIds);
-      }
-
-      await tx.audit_logs.create({
-        data: {
-          tenant_id: clinic.id,
-          actor_id: admin.id,
-          actor_email: admin.email,
-          action: "TENANT_CREATED",
-          entity_type: "clinics",
-          entity_id: clinic.id,
-          new_values: {
-            name: clinic.name,
-            plan_id: activePlan.id,
-            owner_email: ownerEmail,
-          },
-        },
-      });
-
-      const snapshot = await fetchTenantAccountSnapshot(tx, authUserId);
-      if (!snapshot.subscription) {
-        throw new Error("Created tenant subscription could not be loaded.");
-      }
-
-      return {
-        clinicId: clinic.id,
-        subscription: snapshot.subscription,
-        profile: snapshot.profile,
-      };
+    createdCore = await createDirectTenantInCore({
+      authUserId,
+      ownerEmail,
+      ownerName: input.owner.full_name,
+      ownerPhone: input.owner.phone || null,
+      clinicName: input.clinic.name,
+      registrationNumber: input.clinic.registration_number || null,
+      clinicEmail: input.clinic.email || null,
+      clinicPhone: input.clinic.phone || null,
+      specialtyId: input.clinic.specialty_id || null,
+      planId: planId!,
+      branchName: input.branch.name || "Main Branch",
+      branchAddress: input.branch.address || null,
+      branchPhone: input.branch.phone || null,
+      specialtyIds: validSpecialtyIds,
+      actorUserId: admin.id,
+      actorEmail: admin.email ?? null,
     });
   } catch (error) {
-    console.error("Tenant provisioning failed, rolling back auth user:", error);
+    console.error("Core tenant provisioning failed, rolling back auth user:", error);
     try {
       await rollbackAuthUser(authUserId);
     } catch (rollbackError) {
@@ -315,8 +273,21 @@ export async function createTenant(
     return { error: "Failed to provision the tenant. All changes were rolled back." };
   }
 
-  // Best-effort credential email — the tenant is already provisioned, so a
-  // delivery failure only downgrades the handoff to the temp password.
+  let provisioningStatus = "queued";
+  let provisioningError: string | undefined;
+  try {
+    const jobResult = await processProvisioningJobById(createdCore.jobId);
+    provisioningStatus = jobResult.status ?? (jobResult.claimed ? "completed" : "queued");
+    provisioningError = jobResult.error;
+  } catch (error) {
+    console.error("Immediate schema provisioning failed for direct tenant:", error);
+    provisioningStatus = "failed";
+    provisioningError =
+      error instanceof Error ? error.message : "Schema provisioning failed.";
+  }
+
+  const snapshot = await buildCoreTenantSnapshot(createdCore.tenantId);
+
   let emailSent = true;
   try {
     await sendSetPasswordLink({ email: ownerEmail, locale: await getLocale() });
@@ -326,60 +297,109 @@ export async function createTenant(
   }
 
   revalidatePath("/app-owner/tenants");
+  revalidatePath("/app-owner");
   return {
     success: true,
-    tenantId: provisioned.clinicId,
+    tenantId: createdCore.tenantId,
     tempPassword,
     ownerEmail,
     ownerName: input.owner.full_name,
     emailSent,
-    subscription: provisioned.subscription,
-    profile: provisioned.profile,
+    schemaName: createdCore.schemaName,
+    provisioningStatus,
+    provisioningError,
+    subscription: snapshot.subscription!,
+    profile: snapshot.profile,
   };
 }
 
 /**
- * Suspend a tenant, blocking all of its users from accessing the application.
+ * Suspend a tenant in `clinic_core`, blocking all of its users from accessing
+ * the application and evicting any cached tenant Prisma client.
  */
 export async function suspendTenant(tenantId: string) {
   const admin = await requireAppOwner();
 
-  await prisma.clinics.update({
+  const updated = await prismaCore.tenants.update({
     where: { id: tenantId },
-    data: { status: ClinicStatus.suspended },
+    data: { status: "suspended", suspended_at: new Date() },
+    select: { id: true, schema_name: true },
   });
 
-  // Log action
-  await prisma.audit_logs.create({
+  if (updated.schema_name) {
+    await evictTenantPrisma(updated.schema_name).catch(() => {});
+  }
+
+  await prismaCore.platform_audit_logs.create({
     data: {
       tenant_id: tenantId,
-      actor_id: admin.id,
+      actor_user_id: admin.id,
+      actor_email: admin.email ?? null,
       action: "TENANT_SUSPENDED",
-      new_values: {},
+      entity_type: "tenants",
+      entity_id: tenantId,
+      new_values: { status: "suspended" },
     },
   });
 
   revalidatePath("/app-owner/tenants");
+  revalidatePath("/app-owner");
   return { success: true };
 }
 
 /**
- * Reactivate a suspended tenant.
+ * Reactivate a suspended tenant in `clinic_core`.
  */
 export async function activateTenant(tenantId: string) {
   const admin = await requireAppOwner();
 
-  await prisma.clinics.update({
+  await prismaCore.tenants.update({
     where: { id: tenantId },
-    data: { status: ClinicStatus.active },
+    data: { status: "active", activated_at: new Date(), suspended_at: null },
   });
 
-  await prisma.audit_logs.create({
+  await prismaCore.platform_audit_logs.create({
     data: {
       tenant_id: tenantId,
-      actor_id: admin.id,
+      actor_user_id: admin.id,
+      actor_email: admin.email ?? null,
       action: "TENANT_ACTIVATED",
-      new_values: {},
+      entity_type: "tenants",
+      entity_id: tenantId,
+      new_values: { status: "active" },
+    },
+  });
+
+  revalidatePath("/app-owner/tenants");
+  revalidatePath("/app-owner");
+  return { success: true };
+}
+
+/**
+ * Block a core user (owner/admin) from accessing the application.
+ */
+export async function blockUser(userId: string) {
+  const admin = await requireAppOwner();
+
+  const user = await prismaCore.users.update({
+    where: { id: userId },
+    data: { status: "blocked" },
+    select: {
+      id: true,
+      owned_tenants: { select: { id: true }, take: 1 },
+    },
+  });
+
+  const tenantId = user.owned_tenants[0]?.id ?? null;
+  await prismaCore.platform_audit_logs.create({
+    data: {
+      tenant_id: tenantId,
+      actor_user_id: admin.id,
+      actor_email: admin.email ?? null,
+      action: "USER_BLOCKED",
+      entity_type: "users",
+      entity_id: user.id,
+      new_values: { status: "blocked" },
     },
   });
 
@@ -388,80 +408,54 @@ export async function activateTenant(tenantId: string) {
 }
 
 /**
- * Block a single user (owner/admin) from accessing the application.
+ * Unblock a previously blocked core user.
  */
-export async function blockUser(profileId: string) {
+export async function unblockUser(userId: string) {
   const admin = await requireAppOwner();
 
-  const profile = await prisma.profiles.update({
-    where: { id: profileId },
-    data: { status: UserStatus.blocked },
-    select: { id: true, tenant_id: true, email: true },
+  const user = await prismaCore.users.update({
+    where: { id: userId },
+    data: { status: "active" },
+    select: {
+      id: true,
+      owned_tenants: { select: { id: true }, take: 1 },
+    },
   });
 
-  if (profile.tenant_id) {
-    await prisma.audit_logs.create({
-      data: {
-        tenant_id: profile.tenant_id,
-        actor_id: admin.id,
-        action: "USER_BLOCKED",
-        entity_type: "profiles",
-        entity_id: profile.id,
-        new_values: {},
-      },
-    });
-  }
+  const tenantId = user.owned_tenants[0]?.id ?? null;
+  await prismaCore.platform_audit_logs.create({
+    data: {
+      tenant_id: tenantId,
+      actor_user_id: admin.id,
+      actor_email: admin.email ?? null,
+      action: "USER_UNBLOCKED",
+      entity_type: "users",
+      entity_id: user.id,
+      new_values: { status: "active" },
+    },
+  });
 
   revalidatePath("/app-owner/tenants");
   return { success: true };
 }
 
 /**
- * Unblock a previously blocked user.
+ * Email a core user a set-password / recovery link via Supabase.
  */
-export async function unblockUser(profileId: string) {
-  const admin = await requireAppOwner();
-
-  const profile = await prisma.profiles.update({
-    where: { id: profileId },
-    data: { status: UserStatus.active },
-    select: { id: true, tenant_id: true },
-  });
-
-  if (profile.tenant_id) {
-    await prisma.audit_logs.create({
-      data: {
-        tenant_id: profile.tenant_id,
-        actor_id: admin.id,
-        action: "USER_UNBLOCKED",
-        entity_type: "profiles",
-        entity_id: profile.id,
-        new_values: {},
-      },
-    });
-  }
-
-  revalidatePath("/app-owner/tenants");
-  return { success: true };
-}
-
-/**
- * Email a user a set-password / recovery link via Supabase.
- */
-export async function emailUser(profileId: string) {
+export async function emailUser(userId: string) {
   await requireAppOwner();
 
-  const profile = await prisma.profiles.findUnique({
-    where: { id: profileId },
+  const user = await prismaCore.users.findUnique({
+    where: { id: userId },
     select: { email: true },
   });
 
-  if (!profile?.email) {
+  if (!user?.email) {
     return { error: "This user has no email address on file." };
   }
 
   try {
-    await sendSetPasswordLink({ email: profile.email });
+    await sendSetPasswordLink({ email: user.email });
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Failed to send email.",
@@ -472,7 +466,7 @@ export async function emailUser(profileId: string) {
 }
 
 /**
- * Assign or change a tenant's subscription plan (typed, drawer-facing).
+ * Assign or change a tenant's subscription plan inside `clinic_core`.
  */
 export async function assignTenantPlan(data: TenantSubscriptionData) {
   const admin = await requireAppOwner();
@@ -483,16 +477,15 @@ export async function assignTenantPlan(data: TenantSubscriptionData) {
   }
   const input = parsed.data;
 
-  const resolvedOwner = await resolveTenantOwnerAuthId(prisma, input.tenant_id);
-  if (!resolvedOwner) {
+  const coreTenantId = await resolveCoreTenantId(input.tenant_id);
+  if (!coreTenantId) {
     return {
-      error: "Tenant must have a primary owner before assigning a subscription.",
+      error: "Tenant must exist in clinic_core before assigning a subscription.",
     };
   }
-  const ownerAuthUserId = resolvedOwner.ownerAuthUserId;
 
-  const existing = await prisma.tenant_subscriptions.findUnique({
-    where: { tenant_id: ownerAuthUserId },
+  const existing = await prismaCore.tenant_subscriptions.findUnique({
+    where: { tenant_id: coreTenantId },
   });
 
   const now = new Date();
@@ -518,8 +511,9 @@ export async function assignTenantPlan(data: TenantSubscriptionData) {
     return { error: "End date must be on or after the start date." };
   }
 
-  const nextPaymentStatus =
-    input.payment_status ?? existing?.payment_status ?? "pending";
+  const nextPaymentStatus = input.payment_status
+    ? normalizePlatformPaymentStatus(input.payment_status)
+    : existing?.payment_status ?? "pending";
   const nextPaymentRef =
     input.payment_reference !== undefined
       ? input.payment_reference || null
@@ -527,96 +521,101 @@ export async function assignTenantPlan(data: TenantSubscriptionData) {
   const nextGraceDays =
     input.grace_period_days ?? existing?.grace_period_days ?? 7;
 
-  const subscription = existing
-    ? await prisma.tenant_subscriptions.update({
-        where: { tenant_id: ownerAuthUserId },
-        data: {
-          plan_id: input.plan_id,
-          status: input.status,
-          start_date: startDate,
-          end_date: computedEndDate,
-          renewal_date: computedEndDate,
-          activated_at: existing.activated_at ?? now,
-          grace_period_days: nextGraceDays,
-          price: input.price,
-          discount: input.discount ?? null,
-          currency: input.currency,
-          billing_cycle: input.billing_cycle,
-          payment_status: nextPaymentStatus,
-          payment_reference: nextPaymentRef,
-          notes: input.notes ?? null,
-          updated_by: admin.id,
-        },
-      })
-    : await prisma.tenant_subscriptions.create({
-        data: {
-          tenant_id: ownerAuthUserId,
-          plan_id: input.plan_id,
-          status: input.status,
-          start_date: startDate,
-          end_date: computedEndDate,
-          renewal_date: computedEndDate,
-          activated_at: now,
-          grace_period_days: nextGraceDays,
-          price: input.price,
-          discount: input.discount ?? null,
-          currency: input.currency,
-          billing_cycle: input.billing_cycle,
-          payment_status: nextPaymentStatus,
-          payment_reference: nextPaymentRef,
-          notes: input.notes ?? null,
-          created_by: admin.id,
-        },
-      });
+  await prismaCore.$transaction(async (tx) => {
+    const subscription = existing
+      ? await tx.tenant_subscriptions.update({
+          where: { tenant_id: coreTenantId },
+          data: {
+            plan_id: input.plan_id,
+            status: input.status,
+            start_date: startDate,
+            end_date: computedEndDate,
+            renewal_date: computedEndDate,
+            activated_at: existing.activated_at ?? now,
+            grace_period_days: nextGraceDays,
+            price: input.price,
+            discount_amount: input.discount ?? null,
+            currency: input.currency,
+            billing_cycle: input.billing_cycle,
+            payment_status: nextPaymentStatus,
+            payment_reference: nextPaymentRef,
+            notes: input.notes ?? null,
+            updated_by: admin.id,
+          },
+        })
+      : await tx.tenant_subscriptions.create({
+          data: {
+            tenant_id: coreTenantId,
+            plan_id: input.plan_id,
+            status: input.status,
+            start_date: startDate,
+            end_date: computedEndDate,
+            renewal_date: computedEndDate,
+            activated_at: now,
+            grace_period_days: nextGraceDays,
+            price: input.price,
+            discount_amount: input.discount ?? null,
+            currency: input.currency,
+            billing_cycle: input.billing_cycle,
+            payment_status: nextPaymentStatus,
+            payment_reference: nextPaymentRef,
+            notes: input.notes ?? null,
+            created_by: admin.id,
+          },
+        });
 
-  const assignedPlan = await prisma.subscription_plans.findFirst({
-    where: { id: input.plan_id, deleted_at: null },
-    select: { name: true, price: true },
-  });
-  if (assignedPlan) {
-    await prisma.clinics.updateMany({
-      where: { auth_user_id: ownerAuthUserId },
-      data: { subscription_plan: planToLegacyTier(assignedPlan) },
+    await tx.tenants.update({
+      where: { id: coreTenantId },
+      data: { subscription_status: input.status },
     });
-  }
 
-  const transitionedToPaid =
-    nextPaymentStatus === "paid" &&
-    (!existing ||
-      existing.payment_status !== "paid" ||
-      (Boolean(input.payment_reference) &&
-        input.payment_reference !== existing.payment_reference));
+    const transitionedToPaid =
+      nextPaymentStatus === "succeeded" &&
+      (!existing ||
+        existing.payment_status !== "succeeded" ||
+        (Boolean(input.payment_reference) &&
+          input.payment_reference !== existing.payment_reference));
 
-  if (transitionedToPaid) {
-    await prisma.payment_records.create({
+    if (transitionedToPaid) {
+      const paidAmount = Math.max(
+        0,
+        Number(input.price) - Number(input.discount ?? 0),
+      );
+      if (paidAmount > 0) {
+        await tx.billing_payments.create({
+          data: {
+            tenant_id: coreTenantId,
+            subscription_id: subscription.id,
+            amount: paidAmount,
+            currency: input.currency,
+            status: "succeeded",
+            transaction_ref: nextPaymentRef,
+            paid_at: now,
+            reconciled_at: now,
+            reconciled_by: admin.id,
+            notes: input.notes ?? null,
+          },
+        });
+      }
+    }
+
+    await tx.tenant_subscription_history.create({
       data: {
         tenant_subscription_id: subscription.id,
-        amount: Math.max(0, Number(input.price) - Number(input.discount ?? 0)),
-        currency: input.currency,
-        status: "paid",
-        payment_date: now,
-        reference: nextPaymentRef,
-        notes: input.notes ?? null,
+        action: existing ? "UPDATED" : "CREATED",
+        new_data: {
+          plan_id: input.plan_id,
+          status: input.status,
+          payment_status: nextPaymentStatus,
+          start_date: startDate.toISOString(),
+          end_date: computedEndDate?.toISOString() ?? null,
+        },
+        changed_by: admin.id,
       },
     });
-  }
-
-  await prisma.tenant_subscription_history.create({
-    data: {
-      tenant_subscription_id: subscription.id,
-      action: existing ? "UPDATED" : "CREATED",
-      new_data: {
-        plan_id: input.plan_id,
-        status: input.status,
-        payment_status: nextPaymentStatus,
-        start_date: startDate.toISOString(),
-        end_date: computedEndDate?.toISOString() ?? null,
-      },
-      changed_by: admin.id,
-    },
   });
 
-  const snapshot = await fetchTenantAccountSnapshot(prisma, ownerAuthUserId);
+  const snapshot = await buildCoreTenantSnapshot(coreTenantId);
 
   revalidatePath("/app-owner/tenants");
   revalidatePath("/app-owner");
@@ -628,16 +627,19 @@ export async function assignTenantPlan(data: TenantSubscriptionData) {
 }
 
 /**
- * Approve an `under_review` (or previously `rejected`) tenant request:
- * activates the clinic + owner profile, ensures a default Main Branch exists,
- * configures the subscription window/payment/grace period, records payment if
- * paid, and logs audit/subscription history atomically.
+ * Approve a `pending_approval` (or previously `rejected`) tenant request inside
+ * `clinic_core`: locks a unique generated `schema_name` on both `tenants` and
+ * `tenant_registrations`, configures subscription/payment, and immediately
+ * executes the versioned schema provisioning & seeding job.
  */
 export async function approveTenantRequest(
   data: ApproveTenantRequestData,
 ): Promise<
   | {
       success: true;
+      schemaName: string;
+      provisioningStatus: string;
+      provisioningError?: string;
       subscription: TenantSubscriptionRecord | null;
       profile: TenantOwnerProfileRecord;
     }
@@ -653,47 +655,6 @@ export async function approveTenantRequest(
     return { error: parsed.error.issues[0]?.message || "Invalid approval data" };
   }
   const input = parsed.data;
-
-  const [clinic, plan] = await Promise.all([
-    prisma.clinics.findUnique({
-      where: { id: input.tenantId },
-      include: {
-        staff_profiles: {
-          where: { role: "owner" },
-          select: { id: true, email: true, auth_user_id: true },
-          take: 1,
-        },
-      },
-    }),
-    prisma.subscription_plans.findFirst({
-      where: { id: input.planId, deleted_at: null },
-    }),
-  ]);
-
-  if (!clinic) {
-    return { error: "Tenant request not found." };
-  }
-  if (
-    clinic.status !== ClinicStatus.under_review &&
-    clinic.status !== ClinicStatus.rejected
-  ) {
-    return {
-      error: "Only requests that are under review or rejected can be approved.",
-    };
-  }
-  if (!plan) {
-    return { error: "Selected subscription plan was not found." };
-  }
-
-  const owner = clinic.staff_profiles[0];
-  if (!owner) {
-    return { error: "Tenant must have a primary owner profile to approve." };
-  }
-
-  const ownerAuthUserId = clinic.auth_user_id ?? owner.auth_user_id;
-  if (!ownerAuthUserId) {
-    return { error: "Tenant must have a primary owner account to approve." };
-  }
 
   const startDate = new Date(input.startDate);
   if (Number.isNaN(startDate.getTime())) {
@@ -714,163 +675,134 @@ export async function approveTenantRequest(
     return { error: "End date must be on or after the start date." };
   }
 
-  let snapshot: {
-    subscription: TenantSubscriptionRecord | null;
-    profile: TenantOwnerProfileRecord;
-  };
+  const corePaymentStatus =
+    normalizePlatformPaymentStatus(input.paymentStatus) === "succeeded"
+      ? "succeeded"
+      : "pending";
+
+  let approved: Awaited<ReturnType<typeof approveTenantRegistration>>;
   try {
-    snapshot = await prisma.$transaction(async (tx) => {
-      const now = new Date();
-
-      await tx.clinics.update({
-        where: { id: clinic.id },
-        data: {
-          status:
-            input.clinicStatus === "trial"
-              ? ClinicStatus.trial
-              : ClinicStatus.active,
-          activated_at: now,
-          reviewed_by: admin.id,
-          reviewed_at: now,
-          rejection_reason: null,
-          onboarding_completed_at: clinic.onboarding_completed_at ?? now,
-          subscription_plan: planToLegacyTier(plan),
-        },
-      });
-
-      await tx.profiles.update({
-        where: { id: owner.id },
-        data: {
-          status: UserStatus.active,
-          is_profile_completed: true,
-        },
-      });
-
-      const branchCount = await tx.clinic_branches.count({
-        where: { clinic_id: clinic.id },
-      });
-      if (branchCount === 0) {
-        const mainBranch = await tx.branches.create({
-          data: {
-            owner_id: ownerAuthUserId,
-            clinic_id: clinic.id,
-            name: "Main Branch",
-            status: "active",
-          },
-        });
-        await tx.clinic_branches.create({
-          data: {
-            clinic_id: clinic.id,
-            branch_id: mainBranch.id,
-            is_primary: true,
-          },
-        });
-      }
-
-      const subscription = await tx.tenant_subscriptions.upsert({
-        where: { tenant_id: ownerAuthUserId },
-        update: {
-          plan_id: plan.id,
-          status: "active",
-          start_date: startDate,
-          end_date: endDate,
-          renewal_date: endDate,
-          activated_at: now,
-          billing_cycle: input.billingCycle,
-          price: input.price,
-          discount: input.discount ?? null,
-          currency: input.currency,
-          payment_status: input.paymentStatus,
-          payment_reference: input.paymentReference || null,
-          grace_period_days: input.gracePeriodDays,
-          notes: input.notes || null,
-          updated_by: admin.id,
-        },
-        create: {
-          tenant_id: ownerAuthUserId,
-          plan_id: plan.id,
-          status: "active",
-          start_date: startDate,
-          end_date: endDate,
-          renewal_date: endDate,
-          activated_at: now,
-          billing_cycle: input.billingCycle,
-          price: input.price,
-          discount: input.discount ?? null,
-          currency: input.currency,
-          payment_status: input.paymentStatus,
-          payment_reference: input.paymentReference || null,
-          grace_period_days: input.gracePeriodDays,
-          notes: input.notes || null,
-          created_by: admin.id,
-        },
-      });
-
-      if (input.paymentStatus === "paid") {
-        await tx.payment_records.create({
-          data: {
-            tenant_subscription_id: subscription.id,
-            amount: Math.max(0, Number(input.price) - Number(input.discount ?? 0)),
-            currency: input.currency,
-            status: "paid",
-            payment_date: now,
-            reference: input.paymentReference || null,
-            notes: input.notes || null,
-          },
-        });
-      }
-
-      await tx.tenant_subscription_history.create({
-        data: {
-          tenant_subscription_id: subscription.id,
-          action: "APPROVED",
-          new_data: {
-            plan_id: plan.id,
-            clinic_status: input.clinicStatus,
-            payment_status: input.paymentStatus,
-            start_date: startDate.toISOString(),
-            end_date: endDate?.toISOString() ?? null,
-            grace_period_days: input.gracePeriodDays,
-          },
-          changed_by: admin.id,
-        },
-      });
-
-      await tx.audit_logs.create({
-        data: {
-          tenant_id: clinic.id,
-          actor_id: admin.id,
-          actor_email: admin.email,
-          action: "TENANT_REQUEST_APPROVED",
-          entity_type: "clinics",
-          entity_id: clinic.id,
-          new_values: {
-            request_ref: clinic.request_ref,
-            clinic_status: input.clinicStatus,
-            plan_id: plan.id,
-            payment_status: input.paymentStatus,
-          },
-        },
-      });
-
-      return await fetchTenantAccountSnapshot(tx, ownerAuthUserId);
+    approved = await approveTenantRegistration({
+      tenantId: input.tenantId,
+      actorUserId: admin.id,
+      actorEmail: admin.email ?? null,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      price: input.price,
+      discount: input.discount ?? null,
+      currency: input.currency,
+      startDate,
+      endDate,
+      startAsTrial: input.clinicStatus === "trial",
+      paymentStatus: corePaymentStatus,
+      paymentReference: input.paymentReference || null,
+      gracePeriodDays: input.gracePeriodDays,
+      notes: input.notes || null,
     });
   } catch (error) {
     console.error("approveTenantRequest failed:", error);
-    return { error: "Failed to approve tenant request." };
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to approve tenant request.",
+    };
   }
+
+  let provisioningStatus = "queued";
+  let provisioningError: string | undefined;
+  try {
+    const jobResult = await processProvisioningJobById(approved.jobId);
+    provisioningStatus =
+      jobResult.status ?? (jobResult.claimed ? "completed" : "queued");
+    provisioningError = jobResult.error;
+  } catch (error) {
+    console.error("Immediate schema provisioning failed:", error);
+    provisioningStatus = "failed";
+    provisioningError =
+      error instanceof Error ? error.message : "Schema provisioning failed.";
+  }
+
+  const snapshot = await buildCoreTenantSnapshot(approved.tenantId);
 
   revalidatePath("/app-owner/tenants");
   revalidatePath("/app-owner");
   return {
     success: true,
+    schemaName: approved.schemaName,
+    provisioningStatus,
+    provisioningError,
     subscription: snapshot.subscription,
     profile: snapshot.profile,
   };
 }
 
 /**
- * Reject an `under_review` tenant request with an optional reason.
+ * Retry failed (or queued) schema provisioning for an approved tenant.
+ */
+export async function retryTenantProvisioning(
+  tenantId: string,
+): Promise<{ success: true; schemaName: string } | { error: string }> {
+  const admin = await requireAppOwner();
+  if (admin.role !== "app_owner") {
+    return {
+      error: "Only the platform app-owner can retry tenant provisioning.",
+    };
+  }
+
+  try {
+    const tenant = await prismaCore.tenants.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        schema_name: true,
+        provisioning_status: true,
+        provisioning_jobs: {
+          where: { status: "queued" },
+          orderBy: { created_at: "asc" },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    });
+    if (!tenant) {
+      return { error: "Tenant not found." };
+    }
+
+    let jobId = tenant.provisioning_jobs[0]?.id;
+    let schemaName = tenant.schema_name ?? "";
+    if (!jobId) {
+      const enqueued = await retryFailedProvisioning(tenantId, admin.id);
+      jobId = enqueued.job.id;
+      schemaName = enqueued.job.schema_name;
+    }
+
+    const result = await processProvisioningJobById(jobId);
+    revalidatePath("/app-owner/tenants");
+    revalidatePath("/app-owner");
+
+    if (result.claimed && result.status !== "completed") {
+      return {
+        error:
+          result.error ||
+          "Provisioning did not complete. Check the error log and try again.",
+      };
+    }
+
+    return { success: true, schemaName };
+  } catch (error) {
+    console.error("retryTenantProvisioning failed:", error);
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to retry tenant provisioning.",
+    };
+  }
+}
+
+/**
+ * Reject a `pending_approval` tenant request inside `clinic_core`.
  */
 export async function rejectTenantRequest(
   data: RejectTenantRequestData,
@@ -893,84 +825,25 @@ export async function rejectTenantRequest(
   }
   const input = parsed.data;
 
-  const clinic = await prisma.clinics.findUnique({
-    where: { id: input.tenantId },
-    select: {
-      id: true,
-      status: true,
-      request_ref: true,
-      auth_user_id: true,
-      staff_profiles: {
-        where: { role: "owner" },
-        select: { auth_user_id: true },
-        take: 1,
-      },
-    },
-  });
-
-  if (!clinic) {
-    return { error: "Tenant request not found." };
-  }
-  if (clinic.status !== ClinicStatus.under_review) {
-    return { error: "Only requests currently under review can be rejected." };
-  }
-
-  const ownerAuthUserId =
-    clinic.auth_user_id ?? clinic.staff_profiles?.[0]?.auth_user_id ?? null;
-
-  let snapshot: {
-    subscription: TenantSubscriptionRecord | null;
-    profile: TenantOwnerProfileRecord | null;
-  } = { subscription: null, profile: null };
   try {
-    snapshot = await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      const reason = input.reason?.trim() || null;
-
-      await tx.clinics.update({
-        where: { id: clinic.id },
-        data: {
-          status: ClinicStatus.rejected,
-          reviewed_by: admin.id,
-          reviewed_at: now,
-          rejection_reason: reason,
-        },
-      });
-
-      if (ownerAuthUserId) {
-        await tx.tenant_subscriptions.updateMany({
-          where: { tenant_id: ownerAuthUserId },
-          data: {
-            status: "cancelled",
-            updated_by: admin.id,
-          },
-        });
-      }
-
-      await tx.audit_logs.create({
-        data: {
-          tenant_id: clinic.id,
-          actor_id: admin.id,
-          actor_email: admin.email,
-          action: "TENANT_REQUEST_REJECTED",
-          entity_type: "clinics",
-          entity_id: clinic.id,
-          new_values: {
-            request_ref: clinic.request_ref,
-            reason,
-          },
-        },
-      });
-
-      if (!ownerAuthUserId) {
-        return { subscription: null, profile: null };
-      }
-      return await fetchTenantAccountSnapshot(tx, ownerAuthUserId);
+    await rejectTenantRegistration({
+      tenantId: input.tenantId,
+      actorUserId: admin.id,
+      actorEmail: admin.email ?? null,
+      reason:
+        input.reason?.trim() || "Declined by platform administrator.",
     });
   } catch (error) {
     console.error("rejectTenantRequest failed:", error);
-    return { error: "Failed to reject tenant request." };
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to reject tenant request.",
+    };
   }
+
+  const snapshot = await buildCoreTenantSnapshot(input.tenantId);
 
   revalidatePath("/app-owner/tenants");
   revalidatePath("/app-owner");

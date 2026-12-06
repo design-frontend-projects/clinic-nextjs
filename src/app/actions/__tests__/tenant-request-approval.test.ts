@@ -9,31 +9,40 @@ const {
   mockRevalidatePath,
   mockCheckTenantOwnerEmailInCore,
   mockSubmitTenantRegistration,
+  mockApproveTenantRegistration,
+  mockRejectTenantRegistration,
+  mockCreateDirectTenantInCore,
+  mockProcessProvisioningJobById,
+  mockRetryFailedProvisioning,
+  mockEvictTenantPrisma,
+  mockCoreTx,
   mockPrismaCore,
   mockTx,
   mockPrisma,
 } = vi.hoisted(() => {
-  const tx = {
+  const coreTx = {
     $queryRaw: vi.fn(),
-    clinics: { create: vi.fn(), update: vi.fn() },
-    profiles: {
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-      update: vi.fn(),
-      findMany: vi.fn(),
-    },
+    users: { upsert: vi.fn() },
+    tenants: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    tenant_registrations: { update: vi.fn() },
+    tenant_memberships: { create: vi.fn(), upsert: vi.fn() },
     tenant_subscriptions: {
-      findUnique: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
       upsert: vi.fn(),
       updateMany: vi.fn(),
     },
+    tenant_subscription_history: { create: vi.fn() },
+    billing_payments: { create: vi.fn() },
+    provisioning_jobs: { findFirst: vi.fn(), create: vi.fn() },
+    tenant_onboarding_history: { create: vi.fn() },
+    platform_audit_logs: { create: vi.fn() },
+  };
+  const tx = {
+    clinics: { create: vi.fn(), update: vi.fn(), upsert: vi.fn() },
+    profiles: { upsert: vi.fn() },
     branches: { create: vi.fn() },
     clinic_branches: { count: vi.fn(), create: vi.fn() },
-    payment_records: { create: vi.fn() },
-    tenant_subscription_history: { create: vi.fn() },
-    audit_logs: { create: vi.fn() },
-    notifications: { createMany: vi.fn() },
     doctor_specialties: { createMany: vi.fn() },
   };
   return {
@@ -45,28 +54,33 @@ const {
     mockRevalidatePath: vi.fn(),
     mockCheckTenantOwnerEmailInCore: vi.fn(),
     mockSubmitTenantRegistration: vi.fn(),
+    mockApproveTenantRegistration: vi.fn(),
+    mockRejectTenantRegistration: vi.fn(),
+    mockCreateDirectTenantInCore: vi.fn(),
+    mockProcessProvisioningJobById: vi.fn(),
+    mockRetryFailedProvisioning: vi.fn(),
+    mockEvictTenantPrisma: vi.fn(),
+    mockCoreTx: coreTx,
     mockPrismaCore: {
+      users: { findUnique: vi.fn(), findFirst: vi.fn() },
       subscription_plans: { findFirst: vi.fn() },
-      specialties: { findFirst: vi.fn() },
+      specialties: { findFirst: vi.fn(), findMany: vi.fn() },
       tenant_registrations: { findFirst: vi.fn() },
+      tenants: {
+        findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+      tenant_subscriptions: { findUnique: vi.fn() },
+      tenant_memberships: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      $transaction: vi.fn(
+        async (fn: (client: typeof coreTx) => Promise<unknown>) => fn(coreTx),
+      ),
     },
     mockTx: tx,
     mockPrisma: {
       profiles: { findFirst: vi.fn(), findUnique: vi.fn() },
-      subscription_plans: { findFirst: vi.fn() },
-      specialties: { findFirst: vi.fn() },
-      clinics: {
-        findFirst: vi.fn(),
-        findUnique: vi.fn(),
-        updateMany: vi.fn(),
-      },
-      tenant_subscriptions: {
-        findUnique: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-      },
-      payment_records: { create: vi.fn() },
-      tenant_subscription_history: { create: vi.fn() },
+      clinics: { updateMany: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) =>
         fn(tx),
       ),
@@ -83,6 +97,24 @@ vi.mock("@/lib/provisioning/tenant-existence", () => ({
 vi.mock("@/lib/provisioning/registration-service", () => ({
   submitTenantRegistration: (...args: unknown[]) =>
     mockSubmitTenantRegistration(...args),
+  approveTenantRegistration: (...args: unknown[]) =>
+    mockApproveTenantRegistration(...args),
+  rejectTenantRegistration: (...args: unknown[]) =>
+    mockRejectTenantRegistration(...args),
+  createDirectTenantInCore: (...args: unknown[]) =>
+    mockCreateDirectTenantInCore(...args),
+}));
+vi.mock("@/lib/provisioning/provisioning-worker", () => ({
+  processProvisioningJobById: (...args: unknown[]) =>
+    mockProcessProvisioningJobById(...args),
+  retryFailedProvisioning: (...args: unknown[]) =>
+    mockRetryFailedProvisioning(...args),
+}));
+vi.mock("@/lib/db/tenant-prisma", () => ({
+  evictTenantPrisma: (...args: unknown[]) => mockEvictTenantPrisma(...args),
+}));
+vi.mock("@/lib/provisioning/migration-manifest", () => ({
+  getLatestTenantMigrationVersion: () => "0001",
 }));
 vi.mock("@/lib/app-owner-auth", () => ({
   requireAppOwner: mockRequireAppOwner,
@@ -117,6 +149,7 @@ import {
   assignTenantPlan,
   createTenant,
   rejectTenantRequest,
+  retryTenantProvisioning,
 } from "../app-owner/tenants";
 
 const PLAN_ID = "11111111-1111-4111-8111-111111111111";
@@ -125,6 +158,8 @@ const OWNER_ID = "33333333-3333-4333-8333-333333333333";
 const AUTH_USER_ID = "44444444-4444-4444-8444-444444444444";
 const SUB_ID = "55555555-5555-4555-8555-555555555555";
 const SPECIALTY_ID = "66666666-6666-4666-8666-666666666666";
+const CORE_USER_ID = "77777777-7777-4777-8777-777777777777";
+const ADMIN_CORE_ID = "88888888-8888-4888-8888-888888888888";
 
 function makeProfileRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -149,7 +184,7 @@ function makeProfileRow(overrides: Record<string, unknown> = {}) {
 function makeSubscriptionRow(overrides: Record<string, unknown> = {}) {
   return {
     id: SUB_ID,
-    tenant_id: AUTH_USER_ID,
+    tenant_id: TENANT_ID,
     plan_id: PLAN_ID,
     plan: {
       id: PLAN_ID,
@@ -166,7 +201,7 @@ function makeSubscriptionRow(overrides: Record<string, unknown> = {}) {
     status: "pending_approval",
     billing_cycle: "monthly",
     price: 99,
-    discount: null,
+    discount_amount: null,
     currency: "USD",
     payment_status: "pending",
     payment_reference: null,
@@ -174,6 +209,28 @@ function makeSubscriptionRow(overrides: Record<string, unknown> = {}) {
     created_at: new Date("2026-06-01T00:00:00Z"),
     updated_at: new Date("2026-06-01T00:00:00Z"),
     ...overrides,
+  };
+}
+
+function makeCoreTenantSnapshotRow(
+  subOverrides: Record<string, unknown> = {},
+  tenantOverrides: Record<string, unknown> = {},
+) {
+  return {
+    id: TENANT_ID,
+    owner_user_id: CORE_USER_ID,
+    status: "active",
+    owner: {
+      id: CORE_USER_ID,
+      auth_user_id: AUTH_USER_ID,
+      email: "sara@clinic.com",
+      full_name: "Dr. Sara Ali",
+      phone: "+201001234567",
+      status: "active",
+      created_at: new Date("2026-06-01T00:00:00Z"),
+    },
+    subscription: makeSubscriptionRow(subOverrides),
+    ...tenantOverrides,
   };
 }
 
@@ -364,15 +421,6 @@ describe("tenant request & app_owner approval actions", () => {
           is_owner: true,
         },
       });
-      expect(mockSubmitTenantRegistration).toHaveBeenCalledWith(
-        expect.objectContaining({
-          authUserId: AUTH_USER_ID,
-          ownerEmail: "sara@clinic.com",
-          clinicName: "Al Noor Clinic",
-          requestedPlanId: PLAN_ID,
-          specialtyId: SPECIALTY_ID,
-        }),
-      );
     });
 
     it("rolls back auth user if clinic_core registration fails", async () => {
@@ -471,35 +519,40 @@ describe("tenant request & app_owner approval actions", () => {
   });
 
   describe("createTenant", () => {
-    it("creates tenant subscription keyed by authUserId and returns scoped subscription + profile", async () => {
+    it("creates tenant + subscription in clinic_core and immediately runs provisioning job", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
-        id: "app-owner-1",
+        id: ADMIN_CORE_ID,
         role: "app_owner",
+        platformRole: "platform_owner",
         email: "platform@clinic.com",
       });
-      mockPrisma.profiles.findFirst.mockResolvedValueOnce(null);
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
+      mockCheckTenantOwnerEmailInCore.mockResolvedValueOnce({
+        exists: false,
+        cleanedOrphan: false,
+      });
+      mockPrismaCore.subscription_plans.findFirst.mockResolvedValueOnce({
         id: PLAN_ID,
-        name: "Pro",
-        billing_period: "monthly",
-        price: 99,
-        currency: "USD",
       });
       mockCreateUserAccount.mockResolvedValueOnce({
         user: { id: AUTH_USER_ID },
         tempPassword: "TempPass!23",
       });
-      mockTx.clinics.create.mockResolvedValueOnce({
-        id: TENANT_ID,
-        name: "Al Noor Clinic",
+      mockCreateDirectTenantInCore.mockResolvedValueOnce({
+        tenantId: TENANT_ID,
+        tenantCode: "TNT-0010",
+        schemaName: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        subscriptionId: SUB_ID,
+        jobId: "job-10",
       });
-      mockTx.profiles.upsert.mockResolvedValueOnce({ id: OWNER_ID });
-      mockTx.branches.create.mockResolvedValueOnce({ id: "branch-1" });
-      mockTx.profiles.findUnique.mockResolvedValueOnce(
-        makeProfileRow({ status: "active", is_profile_completed: true }),
-      );
-      mockTx.tenant_subscriptions.findUnique.mockResolvedValueOnce(
-        makeSubscriptionRow({ status: "active", payment_status: "paid" }),
+      mockProcessProvisioningJobById.mockResolvedValueOnce({
+        claimed: true,
+        status: "completed",
+      });
+      mockPrismaCore.tenants.findUnique.mockResolvedValueOnce(
+        makeCoreTenantSnapshotRow({
+          status: "active",
+          payment_status: "succeeded",
+        }),
       );
 
       const res = await createTenant({
@@ -524,8 +577,10 @@ describe("tenant request & app_owner approval actions", () => {
         tenantId: TENANT_ID,
         tempPassword: "TempPass!23",
         ownerEmail: "sara@clinic.com",
+        schemaName: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        provisioningStatus: "completed",
         subscription: {
-          tenant_id: AUTH_USER_ID,
+          tenant_id: TENANT_ID,
           status: "active",
           payment_status: "paid",
         },
@@ -536,18 +591,20 @@ describe("tenant request & app_owner approval actions", () => {
           is_profile_completed: true,
         },
       });
-      expect(mockTx.tenant_subscriptions.create).toHaveBeenCalledWith(
+      expect(mockCreateDirectTenantInCore).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
-            tenant_id: AUTH_USER_ID,
-            plan_id: PLAN_ID,
-          }),
+          authUserId: AUTH_USER_ID,
+          ownerEmail: "sara@clinic.com",
+          clinicName: "Al Noor Clinic",
+          planId: PLAN_ID,
+          branchName: "Main Branch",
         }),
       );
+      expect(mockProcessProvisioningJobById).toHaveBeenCalledWith("job-10");
     });
   });
 
-  describe("approveTenantRequest, rejectTenantRequest & assignTenantPlan", () => {
+  describe("approveTenantRequest, rejectTenantRequest, retryTenantProvisioning & assignTenantPlan", () => {
     it("blocks non-app_owner callers from approving", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
         id: "owner-1",
@@ -565,7 +622,7 @@ describe("tenant request & app_owner approval actions", () => {
         startDate: "2026-06-01",
         endDate: "2026-07-01",
         gracePeriodDays: 7,
-        paymentStatus: "paid",
+        paymentStatus: "succeeded",
       });
 
       expect(res).toEqual({
@@ -573,37 +630,29 @@ describe("tenant request & app_owner approval actions", () => {
       });
     });
 
-    it("activates clinic, owner profile, Main Branch, subscription keyed by auth_user_id, and returns scoped snapshot", async () => {
+    it("activates tenant in clinic_core, locks schema_name, runs provisioning immediately, and returns snapshot", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
-        id: "app-owner-1",
+        id: ADMIN_CORE_ID,
         role: "app_owner",
+        platformRole: "platform_owner",
         email: "platform@clinic.com",
       });
-      mockPrisma.clinics.findUnique.mockResolvedValueOnce({
-        id: TENANT_ID,
-        status: "under_review",
-        request_ref: "REQ-2026-0007",
-        auth_user_id: AUTH_USER_ID,
-        onboarding_completed_at: null,
-        staff_profiles: [
-          { id: OWNER_ID, email: "sara@clinic.com", auth_user_id: AUTH_USER_ID },
-        ],
+      mockApproveTenantRegistration.mockResolvedValueOnce({
+        tenantId: TENANT_ID,
+        tenantCode: "TNT-0007",
+        schemaName: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        subscriptionId: SUB_ID,
+        jobId: "job-1",
+        deduplicatedJob: false,
       });
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        id: PLAN_ID,
-        name: "Pro",
-        price: 99,
+      mockProcessProvisioningJobById.mockResolvedValueOnce({
+        claimed: true,
+        status: "completed",
       });
-      mockTx.clinic_branches.count.mockResolvedValueOnce(0);
-      mockTx.branches.create.mockResolvedValueOnce({ id: "branch-1" });
-      mockTx.tenant_subscriptions.upsert.mockResolvedValueOnce({ id: SUB_ID });
-      mockTx.profiles.findUnique.mockResolvedValueOnce(
-        makeProfileRow({ status: "active", is_profile_completed: true }),
-      );
-      mockTx.tenant_subscriptions.findUnique.mockResolvedValueOnce(
-        makeSubscriptionRow({
+      mockPrismaCore.tenants.findUnique.mockResolvedValueOnce(
+        makeCoreTenantSnapshotRow({
           status: "active",
-          payment_status: "paid",
+          payment_status: "succeeded",
           payment_reference: "TX-123",
         }),
       );
@@ -619,56 +668,53 @@ describe("tenant request & app_owner approval actions", () => {
         startDate: "2026-06-01",
         endDate: "2026-07-01",
         gracePeriodDays: 7,
-        paymentStatus: "paid",
+        paymentStatus: "succeeded",
         paymentReference: "TX-123",
       });
 
       expect(res).toMatchObject({
         success: true,
+        schemaName: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        provisioningStatus: "completed",
         subscription: {
-          tenant_id: AUTH_USER_ID,
+          tenant_id: TENANT_ID,
           status: "active",
           payment_status: "paid",
         },
         profile: {
-          id: OWNER_ID,
+          id: CORE_USER_ID,
           auth_user_id: AUTH_USER_ID,
           status: "active",
         },
       });
-      expect(mockTx.tenant_subscriptions.upsert).toHaveBeenCalledWith(
+      expect(mockApproveTenantRegistration).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { tenant_id: AUTH_USER_ID },
-          create: expect.objectContaining({ tenant_id: AUTH_USER_ID }),
+          tenantId: TENANT_ID,
+          planId: PLAN_ID,
+          paymentStatus: "succeeded",
+          paymentReference: "TX-123",
+          discount: 10,
         }),
       );
-      expect(mockTx.payment_records.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            amount: 89,
-            status: "paid",
-            reference: "TX-123",
-          }),
-        }),
-      );
+      expect(mockProcessProvisioningJobById).toHaveBeenCalledWith("job-1");
     });
 
-    it("rejects an under_review request, cancels subscription by auth_user_id, and returns scoped snapshot", async () => {
+    it("rejects a pending_approval request in clinic_core, cancels subscription, and returns scoped snapshot", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
-        id: "app-owner-1",
+        id: ADMIN_CORE_ID,
         role: "app_owner",
+        platformRole: "platform_owner",
         email: "platform@clinic.com",
       });
-      mockPrisma.clinics.findUnique.mockResolvedValueOnce({
-        id: TENANT_ID,
-        status: "under_review",
-        request_ref: "REQ-2026-0007",
-        auth_user_id: AUTH_USER_ID,
-        staff_profiles: [{ auth_user_id: AUTH_USER_ID }],
+      mockRejectTenantRegistration.mockResolvedValueOnce({
+        tenantId: TENANT_ID,
+        status: "rejected",
       });
-      mockTx.profiles.findUnique.mockResolvedValueOnce(makeProfileRow());
-      mockTx.tenant_subscriptions.findUnique.mockResolvedValueOnce(
-        makeSubscriptionRow({ status: "cancelled" }),
+      mockPrismaCore.tenants.findUnique.mockResolvedValueOnce(
+        makeCoreTenantSnapshotRow(
+          { status: "cancelled" },
+          { status: "rejected" },
+        ),
       );
 
       const res = await rejectTenantRequest({
@@ -679,38 +725,79 @@ describe("tenant request & app_owner approval actions", () => {
       expect(res).toMatchObject({
         success: true,
         subscription: {
-          tenant_id: AUTH_USER_ID,
+          tenant_id: TENANT_ID,
           status: "cancelled",
         },
         profile: {
           auth_user_id: AUTH_USER_ID,
         },
       });
-      expect(mockTx.tenant_subscriptions.updateMany).toHaveBeenCalledWith(
+      expect(mockRejectTenantRegistration).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { tenant_id: AUTH_USER_ID },
-          data: expect.objectContaining({ status: "cancelled" }),
+          tenantId: TENANT_ID,
+          actorUserId: ADMIN_CORE_ID,
+          reason: "Missing license number",
         }),
       );
     });
 
-    it("assignTenantPlan updates subscription by owner auth_user_id and returns scoped snapshot", async () => {
+    it("retryTenantProvisioning re-enqueues failed job if needed and runs processProvisioningJobById", async () => {
       mockRequireAppOwner.mockResolvedValueOnce({
-        id: "app-owner-1",
+        id: ADMIN_CORE_ID,
         role: "app_owner",
+        platformRole: "platform_owner",
         email: "platform@clinic.com",
       });
-      // 1st profiles.findUnique -> resolveTenantOwnerAuthId
-      mockPrisma.profiles.findUnique.mockResolvedValueOnce({
-        id: OWNER_ID,
-        auth_user_id: AUTH_USER_ID,
-        role: "owner",
-        is_owner: true,
+      mockPrismaCore.tenants.findUnique.mockResolvedValueOnce({
+        id: TENANT_ID,
+        schema_name: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        provisioning_status: "failed",
+        provisioning_jobs: [],
       });
-      // 1st tenant_subscriptions.findUnique -> existing check
-      mockPrisma.tenant_subscriptions.findUnique.mockResolvedValueOnce({
+      mockRetryFailedProvisioning.mockResolvedValueOnce({
+        job: {
+          id: "job-retry-1",
+          schema_name: "al_noor_clinic_a1b2c3d4_clinic_schema",
+        },
+      });
+      mockProcessProvisioningJobById.mockResolvedValueOnce({
+        claimed: true,
+        status: "completed",
+      });
+
+      const res = await retryTenantProvisioning(TENANT_ID);
+
+      expect(res).toEqual({
+        success: true,
+        schemaName: "al_noor_clinic_a1b2c3d4_clinic_schema",
+      });
+      expect(mockRetryFailedProvisioning).toHaveBeenCalledWith(
+        TENANT_ID,
+        ADMIN_CORE_ID,
+      );
+      expect(mockProcessProvisioningJobById).toHaveBeenCalledWith("job-retry-1");
+    });
+
+    it("assignTenantPlan updates clinic_core subscription and returns scoped snapshot", async () => {
+      mockRequireAppOwner.mockResolvedValueOnce({
+        id: ADMIN_CORE_ID,
+        role: "app_owner",
+        platformRole: "platform_owner",
+        email: "platform@clinic.com",
+      });
+      // 1st findUnique -> resolveCoreTenantId
+      mockPrismaCore.tenants.findUnique
+        .mockResolvedValueOnce({ id: TENANT_ID })
+        // 2nd findUnique -> buildCoreTenantSnapshot
+        .mockResolvedValueOnce(
+          makeCoreTenantSnapshotRow({
+            status: "active",
+            payment_status: "succeeded",
+          }),
+        );
+      mockPrismaCore.tenant_subscriptions.findUnique.mockResolvedValueOnce({
         id: SUB_ID,
-        tenant_id: AUTH_USER_ID,
+        tenant_id: TENANT_ID,
         payment_status: "pending",
         payment_reference: null,
         activated_at: null,
@@ -718,36 +805,25 @@ describe("tenant request & app_owner approval actions", () => {
         end_date: null,
         grace_period_days: 7,
       });
-      mockPrisma.tenant_subscriptions.update.mockResolvedValueOnce({
+      mockCoreTx.tenant_subscriptions.update.mockResolvedValueOnce({
         id: SUB_ID,
-        tenant_id: AUTH_USER_ID,
+        tenant_id: TENANT_ID,
       });
-      mockPrisma.subscription_plans.findFirst.mockResolvedValueOnce({
-        name: "Pro",
-        price: 99,
-      });
-      // 2nd profiles.findUnique & tenant_subscriptions.findUnique -> fetchTenantAccountSnapshot
-      mockPrisma.profiles.findUnique.mockResolvedValueOnce(
-        makeProfileRow({ status: "active", is_profile_completed: true }),
-      );
-      mockPrisma.tenant_subscriptions.findUnique.mockResolvedValueOnce(
-        makeSubscriptionRow({ status: "active", payment_status: "paid" }),
-      );
 
       const res = await assignTenantPlan({
-        tenant_id: AUTH_USER_ID,
+        tenant_id: TENANT_ID,
         plan_id: PLAN_ID,
         billing_cycle: "monthly",
         price: 99,
         currency: "USD",
         status: "active",
-        payment_status: "paid",
+        payment_status: "succeeded",
       });
 
       expect(res).toMatchObject({
         success: true,
         subscription: {
-          tenant_id: AUTH_USER_ID,
+          tenant_id: TENANT_ID,
           status: "active",
           payment_status: "paid",
         },
@@ -755,15 +831,19 @@ describe("tenant request & app_owner approval actions", () => {
           auth_user_id: AUTH_USER_ID,
         },
       });
-      expect(mockPrisma.tenant_subscriptions.update).toHaveBeenCalledWith(
+      expect(mockCoreTx.tenant_subscriptions.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { tenant_id: AUTH_USER_ID },
+          where: { tenant_id: TENANT_ID },
         }),
       );
-      expect(mockPrisma.clinics.updateMany).toHaveBeenCalledWith({
-        where: { auth_user_id: AUTH_USER_ID },
-        data: { subscription_plan: "pro" },
-      });
+      expect(mockCoreTx.billing_payments.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tenant_id: TENANT_ID,
+            status: "succeeded",
+          }),
+        }),
+      );
     });
   });
 });

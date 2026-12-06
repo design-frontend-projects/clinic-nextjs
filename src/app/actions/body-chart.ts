@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { requireCurrentPatient } from "@/lib/patient-auth";
@@ -40,29 +41,37 @@ function normalizeChartData(
   return createEmptyBodyChartData(diagramKey);
 }
 
-function serializeSnapshotRow(row: {
-  id: string;
-  clinic_id: string;
-  patient_id: string;
-  specialty_id: string | null;
-  diagram_key: string;
-  encounter_id: string | null;
-  appointment_id: string | null;
-  doctor_id: string | null;
-  version: number;
-  title: string | null;
-  overall_notes: string | null;
-  chart_data: unknown;
-  animated_svg: string;
-  share_with_patient: boolean;
-  created_at: Date;
-  updated_at: Date;
-  profiles?: { full_name: string | null } | null;
-  specialties?: { name: string; name_ar: string | null } | null;
-}): PatientBodyChartRecord {
+type SpecialtyLabel = { name: string; name_ar: string | null };
+
+function serializeSnapshotRow(
+  row: {
+    id: string;
+    clinic_id: string;
+    patient_id: string;
+    specialty_id: string | null;
+    diagram_key: string;
+    encounter_id: string | null;
+    appointment_id: string | null;
+    doctor_id: string | null;
+    version: number;
+    title: string | null;
+    overall_notes: string | null;
+    chart_data: unknown;
+    animated_svg: string;
+    share_with_patient: boolean;
+    created_at: Date;
+    updated_at: Date;
+    profiles?: { full_name: string | null } | null;
+    specialties?: SpecialtyLabel | null;
+  },
+  specialtyById?: Map<string, SpecialtyLabel>,
+): PatientBodyChartRecord {
   const key: DiagramKey = isDiagramKey(row.diagram_key)
     ? row.diagram_key
     : "general_body";
+  const resolvedSpecialty =
+    row.specialties ??
+    (row.specialty_id ? specialtyById?.get(row.specialty_id) ?? null : null);
   return {
     id: row.id,
     clinic_id: row.clinic_id,
@@ -73,8 +82,8 @@ function serializeSnapshotRow(row: {
     appointment_id: row.appointment_id,
     doctor_id: row.doctor_id,
     doctor_name: row.profiles?.full_name ?? null,
-    specialty_name: row.specialties?.name ?? null,
-    specialty_name_ar: row.specialties?.name_ar ?? null,
+    specialty_name: resolvedSpecialty?.name ?? null,
+    specialty_name_ar: resolvedSpecialty?.name_ar ?? null,
     version: row.version,
     title: row.title,
     overall_notes: row.overall_notes,
@@ -100,11 +109,27 @@ function toSpecialtyOption(s: {
   };
 }
 
+async function fetchCoreSpecialtyLabels(
+  ids: Array<string | null | undefined>,
+): Promise<Map<string, SpecialtyLabel>> {
+  const uniqueIds = Array.from(
+    new Set(ids.filter((id): id is string => Boolean(id))),
+  );
+  if (uniqueIds.length === 0) return new Map();
+  const rows =
+    (await prismaCore.specialties.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, name: true, name_ar: true },
+    })) ?? [];
+  return new Map(rows.map((r) => [r.id, { name: r.name, name_ar: r.name_ar }]));
+}
+
 export async function getPatientBodyCharts(
   patientId: string,
   requestedDiagramKey?: string,
 ): Promise<PatientBodyChartContext> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const practitioner = isPractitioner(tenant.role);
   if (!practitioner) {
     const canRead = await hasPermission("patient.read");
@@ -113,7 +138,7 @@ export async function getPatientBodyCharts(
     }
   }
 
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { id: patientId, clinic_id: tenant.clinicId },
     select: { id: true, first_name: true, last_name: true },
   });
@@ -123,61 +148,73 @@ export async function getPatientBodyCharts(
 
   const [clinic, doctorLinks, allSpecialtiesRows, snapshotRows] =
     await Promise.all([
-      prisma.clinics.findUnique({
+      db.clinics.findUnique({
         where: { id: tenant.clinicId },
-        select: {
-          specialty: {
-            select: {
-              id: true,
-              name: true,
-              name_ar: true,
-              diagram_key: true,
-            },
-          },
-        },
+        select: { specialty_id: true },
       }),
       practitioner
-        ? prisma.doctor_specialties.findMany({
+        ? db.doctor_specialties.findMany({
             where: { profile_id: tenant.profileId },
-            select: {
-              specialties: {
-                select: {
-                  id: true,
-                  name: true,
-                  name_ar: true,
-                  diagram_key: true,
-                },
-              },
-            },
+            select: { specialty_id: true },
           })
         : Promise.resolve([]),
-      prisma.specialties.findMany({
+      prismaCore.specialties.findMany({
         where: { is_active: true },
         select: { id: true, name: true, name_ar: true, diagram_key: true },
         orderBy: [{ display_order: "asc" }, { name: "asc" }],
       }),
-      prisma.patient_body_charts.findMany({
+      db.patient_body_charts.findMany({
         where: { clinic_id: tenant.clinicId, patient_id: patientId },
         include: {
           profiles: { select: { full_name: true } },
-          specialties: { select: { name: true, name_ar: true } },
         },
         orderBy: [{ created_at: "desc" }, { version: "desc" }],
         take: 100,
       }),
     ]);
 
-  const clinicSpecialty = clinic?.specialty
-    ? toSpecialtyOption(clinic.specialty)
+  const allSpecialtyMap = new Map(allSpecialtiesRows.map((s) => [s.id, s]));
+  const missingSpecialtyIds = [
+    clinic?.specialty_id,
+    ...doctorLinks.map((d) => d.specialty_id),
+    ...snapshotRows.map((r) => r.specialty_id),
+  ]
+    .filter((id): id is string => Boolean(id))
+    .filter((id) => !allSpecialtyMap.has(id));
+
+  if (missingSpecialtyIds.length > 0) {
+    const extra = await prismaCore.specialties.findMany({
+      where: { id: { in: Array.from(new Set(missingSpecialtyIds)) } },
+      select: { id: true, name: true, name_ar: true, diagram_key: true },
+    });
+    for (const s of extra) {
+      allSpecialtyMap.set(s.id, s);
+    }
+  }
+
+  const clinicSpecialtyRow = clinic?.specialty_id
+    ? allSpecialtyMap.get(clinic.specialty_id) ?? null
+    : null;
+  const clinicSpecialty = clinicSpecialtyRow
+    ? toSpecialtyOption(clinicSpecialtyRow)
     : null;
 
   const doctorSpecialties = doctorLinks
-    .map((l) => toSpecialtyOption(l.specialties))
-    .filter(Boolean);
+    .map((l) => allSpecialtyMap.get(l.specialty_id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s))
+    .map(toSpecialtyOption);
 
   const allSpecialties = allSpecialtiesRows.map(toSpecialtyOption);
+  const labelMap = new Map<string, SpecialtyLabel>(
+    Array.from(allSpecialtyMap.entries()).map(([id, s]) => [
+      id,
+      { name: s.name, name_ar: s.name_ar },
+    ]),
+  );
 
-  const snapshots = snapshotRows.map(serializeSnapshotRow);
+  const snapshots = snapshotRows.map((row) =>
+    serializeSnapshotRow(row, labelMap),
+  );
 
   const latestByDiagram: Partial<Record<DiagramKey, PatientBodyChartRecord>> =
     {};
@@ -215,6 +252,7 @@ export async function savePatientBodyChart(
 ): Promise<{ success: true; chart: PatientBodyChartRecord } | { error: string }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     if (!isPractitioner(tenant.role)) {
       return { error: "Unauthorized: only practitioners can save body charts" };
     }
@@ -227,7 +265,7 @@ export async function savePatientBodyChart(
     }
     const data = parsed.data;
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: data.patientId, clinic_id: tenant.clinicId },
       select: { id: true, first_name: true, last_name: true },
     });
@@ -245,7 +283,7 @@ export async function savePatientBodyChart(
       }
     }
 
-    const appointment = await prisma.appointments.findFirst({
+    const appointment = await db.appointments.findFirst({
       where: {
         id: data.appointmentId,
         clinic_id: tenant.clinicId,
@@ -264,7 +302,7 @@ export async function savePatientBodyChart(
       if (!data.encounterId) {
         return { error: "Cannot edit body chart for a completed appointment" };
       }
-      const linkedEncounter = await prisma.encounters.findFirst({
+      const linkedEncounter = await db.encounters.findFirst({
         where: {
           id: data.encounterId,
           clinic_id: tenant.clinicId,
@@ -277,7 +315,7 @@ export async function savePatientBodyChart(
       if (!linkedEncounter) {
         return { error: "Cannot attach body chart: linked encounter not found" };
       }
-      const alreadyAttached = await prisma.patient_body_charts.findFirst({
+      const alreadyAttached = await db.patient_body_charts.findFirst({
         where: {
           clinic_id: tenant.clinicId,
           encounter_id: linkedEncounter.id,
@@ -293,7 +331,7 @@ export async function savePatientBodyChart(
       `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() ||
       "Patient";
 
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       const latest = await tx.patient_body_charts.findFirst({
         where: {
           clinic_id: tenant.clinicId,
@@ -343,15 +381,17 @@ export async function savePatientBodyChart(
         },
         include: {
           profiles: { select: { full_name: true } },
-          specialties: { select: { name: true, name_ar: true } },
         },
       });
 
       return row;
     });
 
+    const labelMap = await fetchCoreSpecialtyLabels([created.specialty_id]);
+
     await logClinicalAudit({
       clinicId: tenant.clinicId,
+      schemaName: tenant.schemaName,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
       action: "BODY_CHART_SAVED",
@@ -369,7 +409,7 @@ export async function savePatientBodyChart(
     revalidatePath("/admin/patients");
     revalidatePath("/patient/reports");
 
-    return { success: true, chart: serializeSnapshotRow(created) };
+    return { success: true, chart: serializeSnapshotRow(created, labelMap) };
   } catch (error) {
     console.error("[body-chart] savePatientBodyChart failed:", error);
     return { error: "Failed to save body chart snapshot" };
@@ -382,11 +422,12 @@ export async function toggleBodyChartSharing(
 ): Promise<{ success: true; share_with_patient: boolean } | { error: string }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     if (!isPractitioner(tenant.role)) {
       return { error: "Unauthorized" };
     }
 
-    const existing = await prisma.patient_body_charts.findFirst({
+    const existing = await db.patient_body_charts.findFirst({
       where: { id: chartId, clinic_id: tenant.clinicId },
       select: { id: true, patient_id: true },
     });
@@ -394,7 +435,7 @@ export async function toggleBodyChartSharing(
       return { error: "Body chart snapshot not found" };
     }
 
-    await prisma.patient_body_charts.update({
+    await db.patient_body_charts.update({
       where: { id: existing.id },
       data: { share_with_patient: shareWithPatient },
     });
@@ -414,11 +455,12 @@ export async function deletePatientBodyChart(
 ): Promise<{ success: true } | { error: string }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     if (!isPractitioner(tenant.role)) {
       return { error: "Unauthorized" };
     }
 
-    const existing = await prisma.patient_body_charts.findFirst({
+    const existing = await db.patient_body_charts.findFirst({
       where: { id: chartId, clinic_id: tenant.clinicId },
       select: { id: true, patient_id: true, diagram_key: true, version: true },
     });
@@ -426,13 +468,14 @@ export async function deletePatientBodyChart(
       return { error: "Body chart snapshot not found" };
     }
 
-    await prisma.patient_body_charts.update({
+    await db.patient_body_charts.update({
       where: { id: existing.id },
       data: { deleted_at: new Date() },
     });
 
     await logClinicalAudit({
       clinicId: tenant.clinicId,
+      schemaName: tenant.schemaName,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
       action: "BODY_CHART_DELETED",
@@ -459,8 +502,9 @@ export async function getMyBodyCharts(): Promise<{
   charts: PatientBodyChartRecord[];
 }> {
   const { tenant, patient } = await requireCurrentPatient();
+  const db = getTenantDb(tenant.schemaName);
 
-  const rows = await prisma.patient_body_charts.findMany({
+  const rows = await db.patient_body_charts.findMany({
     where: {
       clinic_id: tenant.clinicId,
       patient_id: patient.id,
@@ -468,16 +512,17 @@ export async function getMyBodyCharts(): Promise<{
     },
     include: {
       profiles: { select: { full_name: true } },
-      specialties: { select: { name: true, name_ar: true } },
     },
     orderBy: [{ created_at: "desc" }, { version: "desc" }],
     take: 50,
   });
 
+  const labelMap = await fetchCoreSpecialtyLabels(rows.map((r) => r.specialty_id));
+
   return {
     patientName:
       `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim() ||
       "Patient",
-    charts: rows.map(serializeSnapshotRow),
+    charts: rows.map((r) => serializeSnapshotRow(r, labelMap)),
   };
 }

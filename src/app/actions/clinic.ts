@@ -1,7 +1,8 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
+import { prismaCore } from "@/lib/db/core-prisma";
 import { requireTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { planToLegacyTier } from "@/lib/subscription-provisioning";
@@ -49,12 +50,15 @@ function formatActionError(error: unknown, fallback: string): Error {
  * Resolve the owner's Supabase auth_user_id and the list of clinic IDs they own.
  * Works whether the caller is the owner or a delegated clinic admin.
  */
-async function resolveOwnerScope(tenant: {
-  clinicId: string;
-  is_owner: boolean;
-  auth_user_id: string;
-}): Promise<{ ownerAuthId: string | null; ownerClinicIds: string[] }> {
-  const current = await prisma.clinics.findUnique({
+async function resolveOwnerScope(
+  tenant: {
+    clinicId: string;
+    is_owner: boolean;
+    auth_user_id: string;
+  },
+  db: TenantDbClient,
+): Promise<{ ownerAuthId: string | null; ownerClinicIds: string[] }> {
+  const current = await db.clinics.findUnique({
     where: { id: tenant.clinicId },
     select: { auth_user_id: true },
   });
@@ -66,7 +70,7 @@ async function resolveOwnerScope(tenant: {
     return { ownerAuthId: null, ownerClinicIds: [tenant.clinicId] };
   }
 
-  const owned = await prisma.clinics.findMany({
+  const owned = await db.clinics.findMany({
     where: { auth_user_id: ownerAuthId },
     select: { id: true },
   });
@@ -101,58 +105,89 @@ function branchOwnershipWhere(
  */
 export async function getClinics(): Promise<ClinicWithBranches[]> {
   const tenant = await requireTenantInfo();
-  const { ownerAuthId } = await resolveOwnerScope(tenant);
+  const db = getTenantDb(tenant.schemaName);
+  const { ownerAuthId } = await resolveOwnerScope(tenant, db);
 
-  const clinics = await prisma.clinics.findMany({
-    where: ownerAuthId
-      ? { auth_user_id: ownerAuthId }
-      : { id: tenant.clinicId },
-    include: {
-      specialty: {
-        select: { id: true, name: true, name_ar: true, diagram_key: true },
-      },
-      clinic_branches: {
-        include: {
-          branches: true,
+  const [clinics, coreSub] = await Promise.all([
+    db.clinics.findMany({
+      where: ownerAuthId
+        ? { auth_user_id: ownerAuthId }
+        : { id: tenant.clinicId },
+      include: {
+        clinic_branches: {
+          include: {
+            branches: true,
+          },
+          orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
         },
-        orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
       },
-    },
-    orderBy: [{ is_primary: "desc" }, { created_at: "desc" }],
-  });
+      orderBy: [{ is_primary: "desc" }, { created_at: "desc" }],
+    }),
+    ownerAuthId && prismaCore.tenant_subscriptions?.findFirst
+      ? prismaCore.tenant_subscriptions
+          .findFirst({
+            where: { tenant: { owner: { auth_user_id: ownerAuthId } } },
+            select: {
+              plan: { select: { name: true, price: true } },
+            },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
-  return clinics.map((c) => ({
-    id: c.id,
-    name: c.name,
-    registration_number: c.registration_number,
-    email: c.email,
-    phone: c.phone,
-    subscription_plan: c.subscription_plan,
-    specialty_id: c.specialty_id ?? null,
-    specialty: c.specialty
-      ? {
-          id: c.specialty.id,
-          name: c.specialty.name,
-          name_ar: c.specialty.name_ar,
-          diagram_key: c.specialty.diagram_key,
-        }
-      : null,
+  const specialtyIds = Array.from(
+    new Set(clinics.map((c) => c.specialty_id).filter((id): id is string => Boolean(id))),
+  );
+  const specialties =
+    specialtyIds.length > 0 && prismaCore.specialties?.findMany
+      ? await prismaCore.specialties
+          .findMany({
+            where: { id: { in: specialtyIds } },
+            select: { id: true, name: true, name_ar: true, diagram_key: true },
+          })
+          .catch(() => [])
+      : [];
+  const specialtyMap = new Map(specialties.map((s) => [s.id, s]));
+
+  const derivedTier = coreSub?.plan
+    ? planToLegacyTier(coreSub.plan)
+    : tenant.subscriptionPlan || "free";
+
+  return clinics.map((c) => {
+    const spec = c.specialty_id ? specialtyMap.get(c.specialty_id) ?? null : null;
+    return {
+      id: c.id,
+      name: c.name,
+      registration_number: c.registration_number,
+      email: c.email,
+      phone: c.phone,
+      subscription_plan: derivedTier,
+      specialty_id: c.specialty_id ?? null,
+      specialty: spec
+        ? {
+            id: spec.id,
+            name: spec.name,
+            name_ar: spec.name_ar,
+            diagram_key: spec.diagram_key,
+          }
+        : null,
     status: c.status,
     is_primary: c.is_primary,
     have_pharmacy: c.have_pharmacy,
     have_lab: c.have_lab,
     have_radio_center: c.have_radio_center,
     created_at: c.created_at,
-    branches: c.clinic_branches.map((cb) => ({
-      id: cb.branches.id,
-      name: cb.branches.name,
-      address: cb.branches.address,
-      phone: cb.branches.phone,
-      status: cb.branches.status,
-      is_primary: cb.is_primary,
-      created_at: cb.branches.created_at,
-    })),
-  }));
+      branches: c.clinic_branches.map((cb) => ({
+        id: cb.branches.id,
+        name: cb.branches.name,
+        address: cb.branches.address,
+        phone: cb.branches.phone,
+        status: cb.branches.status,
+        is_primary: cb.is_primary,
+        created_at: cb.branches.created_at,
+      })),
+    };
+  });
 }
 
 /**
@@ -160,9 +195,10 @@ export async function getClinics(): Promise<ClinicWithBranches[]> {
  */
 export async function getOwnerBranches(): Promise<OwnerBranchItem[]> {
   const tenant = await requireTenantInfo();
-  const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+  const db = getTenantDb(tenant.schemaName);
+  const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
-  const branches = await prisma.branches.findMany({
+  const branches = await db.branches.findMany({
     where: branchOwnershipWhere(ownerAuthId, ownerClinicIds),
     include: {
       clinic_branches: {
@@ -198,14 +234,15 @@ export async function getOwnerBranches(): Promise<OwnerBranchItem[]> {
 export async function createClinic(data: z.infer<typeof clinicSchema>) {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
 
     const validatedData = clinicSchema.parse(data);
-    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     const uniqueBranchIds = Array.from(new Set(validatedData.branch_ids));
 
-    const ownedBranches = await prisma.branches.findMany({
+    const ownedBranches = await db.branches.findMany({
       where: {
         AND: [
           { id: { in: uniqueBranchIds }, status: "active" },
@@ -227,27 +264,20 @@ export async function createClinic(data: z.infer<typeof clinicSchema>) {
         ? validatedData.primary_branch_id
         : uniqueBranchIds[0];
 
-    let inheritedPlan = tenant.subscriptionPlan || "trial";
     let inheritedStatus: "active" | "trial" =
       tenant.clinicStatus === "active" ? "active" : "trial";
 
     if (ownerAuthId) {
       const [primaryClinic, ownerSub] = await Promise.all([
-        prisma.clinics.findFirst?.({
+        db.clinics.findFirst?.({
           where: { auth_user_id: ownerAuthId, is_primary: true },
-          select: { status: true, subscription_plan: true },
+          select: { status: true },
         }),
-        prisma.tenant_subscriptions.findUnique?.({
-          where: { tenant_id: ownerAuthId },
-          include: { plan: { select: { name: true, price: true } } },
+        prismaCore.tenant_subscriptions?.findFirst?.({
+          where: { tenant: { owner: { auth_user_id: ownerAuthId } } },
+          select: { status: true },
         }),
       ]);
-
-      if (ownerSub?.plan) {
-        inheritedPlan = planToLegacyTier(ownerSub.plan);
-      } else if (primaryClinic?.subscription_plan) {
-        inheritedPlan = primaryClinic.subscription_plan;
-      }
 
       if (
         primaryClinic?.status === "active" ||
@@ -257,7 +287,7 @@ export async function createClinic(data: z.infer<typeof clinicSchema>) {
       }
     }
 
-    const clinic = await prisma.$transaction(async (tx) => {
+    const clinic = await db.$transaction(async (tx) => {
       const newClinic = await tx.clinics.create({
         data: {
           id: crypto.randomUUID(),
@@ -267,7 +297,6 @@ export async function createClinic(data: z.infer<typeof clinicSchema>) {
           email: validatedData.email || null,
           phone: validatedData.phone || null,
           specialty_id: validatedData.specialty_id || null,
-          subscription_plan: inheritedPlan,
           status: inheritedStatus,
           have_pharmacy: validatedData.have_pharmacy ?? false,
           have_lab: validatedData.have_lab ?? false,
@@ -300,15 +329,21 @@ export async function updateClinic(
   try {
     assertValidUuid(id, "clinic");
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
-    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     if (!ownerClinicIds.includes(id)) {
       throw new Error("Unauthorized: clinic does not belong to your account");
     }
 
-    const { branch_ids, primary_branch_id, id: _ignoredId, ...clinicFields } =
-      data;
+    const {
+      branch_ids,
+      primary_branch_id,
+      id: _ignoredId,
+      subscription_plan: _ignoredSubscriptionPlan,
+      ...clinicFields
+    } = data;
 
     let uniqueBranchIds: string[] | undefined;
     let resolvedPrimaryId: string | undefined;
@@ -319,7 +354,7 @@ export async function updateClinic(
         throw new Error("A clinic must have at least one branch");
       }
 
-      const ownedBranches = await prisma.branches.findMany({
+      const ownedBranches = await db.branches.findMany({
         where: {
           AND: [
             { id: { in: uniqueBranchIds } },
@@ -334,7 +369,7 @@ export async function updateClinic(
         );
       }
 
-      const currentLinks = await prisma.clinic_branches.findMany({
+      const currentLinks = await db.clinic_branches.findMany({
         where: { clinic_id: id },
         select: { branch_id: true, is_primary: true },
       });
@@ -353,7 +388,7 @@ export async function updateClinic(
         .filter((bid) => !uniqueBranchIds!.includes(bid));
 
       if (removedIds.length > 0) {
-        const futureAppointments = await prisma.appointments.count({
+        const futureAppointments = await db.appointments.count({
           where: {
             clinic_id: id,
             branch_id: { in: removedIds },
@@ -367,10 +402,10 @@ export async function updateClinic(
         }
 
         const [assignedHomeStaff, assignedMultiStaff] = await Promise.all([
-          prisma.profiles.count({
+          db.profiles.count({
             where: { tenant_id: id, branch_id: { in: removedIds } },
           }),
-          prisma.profile_branches.count({
+          db.profile_branches.count({
             where: { clinic_id: id, branch_id: { in: removedIds } },
           }),
         ]);
@@ -390,7 +425,7 @@ export async function updateClinic(
             : uniqueBranchIds[0];
     }
 
-    const clinic = await prisma.$transaction(async (tx) => {
+    const clinic = await db.$transaction(async (tx) => {
       const updated = await tx.clinics.update({
         where: { id },
         data: {
@@ -452,16 +487,17 @@ export async function updateClinic(
  */
 export async function getOwnerClinics() {
   const tenant = await requireTenantInfo();
-  const { ownerAuthId } = await resolveOwnerScope(tenant);
+  const db = getTenantDb(tenant.schemaName);
+  const { ownerAuthId } = await resolveOwnerScope(tenant, db);
 
   if (!ownerAuthId) {
-    return prisma.clinics.findMany({
+    return db.clinics.findMany({
       where: { id: tenant.clinicId },
       select: { id: true, name: true, is_primary: true },
     });
   }
 
-  return prisma.clinics.findMany({
+  return db.clinics.findMany({
     where: { auth_user_id: ownerAuthId },
     select: { id: true, name: true, is_primary: true },
     orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
@@ -476,13 +512,14 @@ export async function getBranches(
 ): Promise<(ClinicLinkedBranch & { clinic_id: string })[]> {
   assertValidUuid(clinicId, "clinic");
   const tenant = await requireTenantInfo();
-  const { ownerClinicIds } = await resolveOwnerScope(tenant);
+  const db = getTenantDb(tenant.schemaName);
+  const { ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
   if (!ownerClinicIds.includes(clinicId)) {
     throw new Error("Unauthorized: clinic does not belong to your account");
   }
 
-  const links = await prisma.clinic_branches.findMany({
+  const links = await db.clinic_branches.findMany({
     where: { clinic_id: clinicId },
     include: { branches: true },
     orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
@@ -506,13 +543,14 @@ export async function getBranches(
  */
 export async function getOwnerClinicsWithBranches() {
   const tenant = await requireTenantInfo();
-  const { ownerAuthId } = await resolveOwnerScope(tenant);
+  const db = getTenantDb(tenant.schemaName);
+  const { ownerAuthId } = await resolveOwnerScope(tenant, db);
 
   const where = ownerAuthId
     ? { auth_user_id: ownerAuthId }
     : { id: tenant.clinicId };
 
-  const clinics = await prisma.clinics.findMany({
+  const clinics = await db.clinics.findMany({
     where,
     select: {
       id: true,
@@ -548,10 +586,11 @@ export async function getOwnerClinicsWithBranches() {
 export async function upsertBranch(data: z.infer<typeof branchSchema>) {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
 
     const validatedData = branchSchema.parse(data);
-    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     if (
       validatedData.clinic_id &&
@@ -563,7 +602,7 @@ export async function upsertBranch(data: z.infer<typeof branchSchema>) {
     const trimmedName = validatedData.name.trim();
 
     // Case-insensitive duplicate check within the owner's branches.
-    const duplicate = await prisma.branches.findFirst({
+    const duplicate = await db.branches.findFirst({
       where: {
         AND: [
           branchOwnershipWhere(ownerAuthId, ownerClinicIds),
@@ -579,7 +618,7 @@ export async function upsertBranch(data: z.infer<typeof branchSchema>) {
     }
 
     if (validatedData.id) {
-      const existing = await prisma.branches.findFirst({
+      const existing = await db.branches.findFirst({
         where: {
           AND: [
             { id: validatedData.id },
@@ -593,7 +632,7 @@ export async function upsertBranch(data: z.infer<typeof branchSchema>) {
         throw new Error("Branch not found");
       }
 
-      const updated = await prisma.branches.update({
+      const updated = await db.branches.update({
         where: { id: validatedData.id },
         data: {
           name: trimmedName,
@@ -607,7 +646,7 @@ export async function upsertBranch(data: z.infer<typeof branchSchema>) {
       return updated;
     }
 
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       const branch = await tx.branches.create({
         data: {
           id: crypto.randomUUID(),
@@ -658,14 +697,15 @@ export async function linkBranchToClinic(
     assertValidUuid(branchId, "branch");
 
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
-    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     if (!ownerClinicIds.includes(clinicId)) {
       throw new Error("Unauthorized: clinic does not belong to your account");
     }
 
-    const branch = await prisma.branches.findFirst({
+    const branch = await db.branches.findFirst({
       where: {
         AND: [
           { id: branchId },
@@ -682,7 +722,7 @@ export async function linkBranchToClinic(
       throw new Error("Cannot link an inactive branch to a clinic");
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       const existing = await tx.clinic_branches.findUnique({
         where: {
           clinic_id_branch_id: { clinic_id: clinicId, branch_id: branchId },
@@ -740,14 +780,15 @@ export async function unlinkBranchFromClinic(
     assertValidUuid(branchId, "branch");
 
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
-    const { ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     if (!ownerClinicIds.includes(clinicId)) {
       throw new Error("Unauthorized: clinic does not belong to your account");
     }
 
-    const links = await prisma.clinic_branches.findMany({
+    const links = await db.clinic_branches.findMany({
       where: { clinic_id: clinicId },
       orderBy: { created_at: "asc" },
     });
@@ -763,7 +804,7 @@ export async function unlinkBranchFromClinic(
       );
     }
 
-    const futureAppointments = await prisma.appointments.count({
+    const futureAppointments = await db.appointments.count({
       where: {
         clinic_id: clinicId,
         branch_id: branchId,
@@ -777,10 +818,10 @@ export async function unlinkBranchFromClinic(
     }
 
     const [assignedHomeStaff, assignedMultiStaff] = await Promise.all([
-      prisma.profiles.count({
+      db.profiles.count({
         where: { tenant_id: clinicId, branch_id: branchId },
       }),
-      prisma.profile_branches.count({
+      db.profile_branches.count({
         where: { clinic_id: clinicId, branch_id: branchId },
       }),
     ]);
@@ -791,7 +832,7 @@ export async function unlinkBranchFromClinic(
       );
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       await tx.clinic_branches.delete({
         where: { id: target.id },
       });
@@ -826,14 +867,15 @@ export async function setClinicPrimaryBranch(
     assertValidUuid(branchId, "branch");
 
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
-    const { ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
     if (!ownerClinicIds.includes(clinicId)) {
       throw new Error("Unauthorized: clinic does not belong to your account");
     }
 
-    const target = await prisma.clinic_branches.findUnique({
+    const target = await db.clinic_branches.findUnique({
       where: {
         clinic_id_branch_id: { clinic_id: clinicId, branch_id: branchId },
       },
@@ -844,7 +886,7 @@ export async function setClinicPrimaryBranch(
       throw new Error("Branch is not linked to this clinic");
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       await tx.clinic_branches.updateMany({
         where: { clinic_id: clinicId, is_primary: true },
         data: { is_primary: false },
@@ -871,10 +913,11 @@ export async function deleteBranch(id: string) {
   try {
     assertValidUuid(id, "branch");
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("clinic.manage");
-    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant);
+    const { ownerAuthId, ownerClinicIds } = await resolveOwnerScope(tenant, db);
 
-    const branch = await prisma.branches.findFirst({
+    const branch = await db.branches.findFirst({
       where: {
         AND: [{ id }, branchOwnershipWhere(ownerAuthId, ownerClinicIds)],
       },
@@ -884,7 +927,7 @@ export async function deleteBranch(id: string) {
       throw new Error("Branch not found");
     }
 
-    const appointmentCount = await prisma.appointments.count({
+    const appointmentCount = await db.appointments.count({
       where: {
         branch_id: id,
         appointment_date: { gte: new Date() },
@@ -895,8 +938,8 @@ export async function deleteBranch(id: string) {
     }
 
     const [assignedProfiles, assignedDoctorLinks] = await Promise.all([
-      prisma.profiles.count({ where: { branch_id: id } }),
-      prisma.profile_branches.count({ where: { branch_id: id } }),
+      db.profiles.count({ where: { branch_id: id } }),
+      db.profile_branches.count({ where: { branch_id: id } }),
     ]);
 
     if (assignedProfiles > 0 || assignedDoctorLinks > 0) {
@@ -906,7 +949,7 @@ export async function deleteBranch(id: string) {
     }
 
     // Check if this branch is the last remaining branch of any linked clinic.
-    const clinicLinks = await prisma.clinic_branches.findMany({
+    const clinicLinks = await db.clinic_branches.findMany({
       where: { branch_id: id },
       include: {
         clinics: {
@@ -928,7 +971,7 @@ export async function deleteBranch(id: string) {
       );
     }
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       // Promote another branch to primary for any clinic where this was primary.
       for (const link of clinicLinks) {
         if (link.is_primary) {

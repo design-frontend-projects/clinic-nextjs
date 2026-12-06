@@ -1,6 +1,6 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import {
@@ -53,8 +53,9 @@ function toItemCreateData(
 /** List prescriptions for the clinic, optionally scoped to one patient. */
 export async function getPrescriptions(patientId?: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  return prisma.prescriptions.findMany({
+  return db.prescriptions.findMany({
     where: {
       clinic_id: tenant.clinicId,
       ...(patientId ? { patient_id: patientId } : {}),
@@ -75,8 +76,9 @@ export async function getPrescriptions(patientId?: string) {
 /** Fetch a single prescription (with items) for edit prefill. */
 export async function getPrescription(id: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  return prisma.prescriptions.findFirst({
+  return db.prescriptions.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     include: {
       prescription_items: {
@@ -116,9 +118,10 @@ export async function getPrescriptionCatalog(
   query = "",
 ): Promise<PrescriptionCatalogResult> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const trimmed = query.trim();
 
-  const medicines = await prisma.medications.findMany({
+  const medicines = await db.medications.findMany({
     where: {
       clinic_id: tenant.clinicId,
       is_active: true,
@@ -156,6 +159,7 @@ export async function createPrescription(
   data: PrescriptionFormData,
 ): Promise<ActionResult<{ id: string }>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isWriteRole(tenant.role)) {
     return { error: "Unauthorized" };
@@ -177,7 +181,7 @@ export async function createPrescription(
   const uniqueMedIds = Array.from(
     new Set(items.map((item) => item.medication_id!)),
   );
-  const activeMeds = await prisma.medications.findMany({
+  const activeMeds = await db.medications.findMany({
     where: {
       id: { in: uniqueMedIds },
       clinic_id: tenant.clinicId,
@@ -205,13 +209,13 @@ export async function createPrescription(
   });
 
   // Guard: the patient must belong to this clinic.
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { id: patient_id, clinic_id: tenant.clinicId },
     select: { id: true },
   });
   if (!patient) return { error: "Patient not found" };
 
-  const prescription = await prisma.prescriptions.create({
+  const prescription = await db.prescriptions.create({
     data: {
       clinic_id: tenant.clinicId,
       branch_id: tenant.branchId,
@@ -239,6 +243,7 @@ export async function updatePrescription(
   data: PrescriptionFormData,
 ): Promise<ActionResult<{ id: string }>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isWriteRole(tenant.role)) {
     return { error: "Unauthorized" };
@@ -249,7 +254,7 @@ export async function updatePrescription(
     return { error: parsed.error.issues[0]?.message || "Invalid data" };
   }
 
-  const existing = await prisma.prescriptions.findFirst({
+  const existing = await db.prescriptions.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     include: {
       prescription_items: {
@@ -297,7 +302,7 @@ export async function updatePrescription(
   >();
   if (newMedIdsToValidate.size > 0) {
     const newIdList = Array.from(newMedIdsToValidate);
-    const activeNewMeds = await prisma.medications.findMany({
+    const activeNewMeds = await db.medications.findMany({
       where: {
         id: { in: newIdList },
         clinic_id: tenant.clinicId,
@@ -328,11 +333,11 @@ export async function updatePrescription(
 
   // Replace items wholesale (delete then recreate) inside one transaction so a
   // failure never leaves a partially-updated prescription.
-  await prisma.$transaction([
-    prisma.prescription_items.deleteMany({
+  await db.$transaction([
+    db.prescription_items.deleteMany({
       where: { prescription_id: id, clinic_id: tenant.clinicId },
     }),
-    prisma.prescriptions.update({
+    db.prescriptions.update({
       where: { id },
       data: {
         patient_id,
@@ -357,12 +362,13 @@ export async function deletePrescription(
   id: string,
 ): Promise<ActionResult<{ id: string }>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isWriteRole(tenant.role)) {
     return { error: "Unauthorized" };
   }
 
-  const existing = await prisma.prescriptions.findFirst({
+  const existing = await db.prescriptions.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     select: { id: true, patient_id: true },
   });
@@ -370,7 +376,7 @@ export async function deletePrescription(
 
   // Soft delete: tombstone the header (reads filter deleted_at via the
   // soft-delete Prisma extension).
-  await prisma.prescriptions.update({
+  await db.prescriptions.update({
     where: { id },
     data: { deleted_at: new Date() },
   });

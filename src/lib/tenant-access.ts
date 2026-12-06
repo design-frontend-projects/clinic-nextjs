@@ -2,6 +2,7 @@ import { subscriptionWindow } from "@/lib/subscription-provisioning";
 
 export type TenantAccessDeniedCode =
   | "under_review"
+  | "provisioning"
   | "rejected"
   | "suspended"
   | "account_blocked"
@@ -110,13 +111,24 @@ export function evaluateTenantAccess(
     return { allowed: true, warning: null };
   }
 
-  // Check clinic status before profile `inactive` so under_review/rejected owners
-  // receive their reference number or rejection reason instead of a generic inactive error.
+  // Check clinic status before profile `inactive` so pending_approval/under_review/rejected
+  // owners receive their reference number or rejection reason instead of a generic inactive error.
   if (input.clinic) {
-    if (input.clinic.status === "under_review") {
+    if (
+      input.clinic.status === "under_review" ||
+      input.clinic.status === "pending_approval"
+    ) {
       return {
         allowed: false,
         code: "under_review",
+        requestRef: input.clinic.request_ref ?? null,
+      };
+    }
+
+    if (input.clinic.status === "provisioning") {
+      return {
+        allowed: false,
+        code: "provisioning",
         requestRef: input.clinic.request_ref ?? null,
       };
     }
@@ -130,7 +142,10 @@ export function evaluateTenantAccess(
       };
     }
 
-    if (input.clinic.status === "suspended") {
+    if (
+      input.clinic.status === "suspended" ||
+      input.clinic.status === "archived"
+    ) {
       return { allowed: false, code: "suspended" };
     }
   }
@@ -165,9 +180,20 @@ export function evaluateTenantAccess(
     return { allowed: false, code: "subscription_cancelled" };
   }
 
+  if (sub.status === "expired") {
+    return {
+      allowed: false,
+      code: "subscription_expired",
+      endDate: toDate(sub.end_date)?.toISOString(),
+    };
+  }
+
   const isFreePlan = Number(sub.price) === 0;
-  const isTrialClinic = input.clinic.status === "trial";
-  if (!isFreePlan && !isTrialClinic && sub.payment_status !== "paid") {
+  const isTrialClinic =
+    input.clinic.status === "trial" || sub.status === "trial";
+  const isSettledPayment =
+    sub.payment_status === "succeeded" || sub.payment_status === "paid";
+  if (!isFreePlan && !isTrialClinic && !isSettledPayment) {
     return {
       allowed: false,
       code:

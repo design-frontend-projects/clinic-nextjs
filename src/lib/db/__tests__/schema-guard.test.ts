@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   assertValidTenantSchemaName,
   buildCandidateSchemaName,
+  buildTenantClinicUuidSchemaName,
   InvalidTenantSchemaError,
   isValidTenantSchemaName,
   MAX_PG_IDENT_BYTES,
+  MAX_UUID_SCHEMA_BASE_BYTES,
   normalizeTenantBaseSlug,
   quotePgIdent,
 } from "@/lib/db/schema-guard";
@@ -122,6 +124,46 @@ describe("schema-guard", () => {
       expect(() => quotePgIdent("a".repeat(64))).toThrow(
         InvalidTenantSchemaError,
       );
+    });
+  });
+
+  describe("buildTenantClinicUuidSchemaName", () => {
+    it("combines tenant name, clinic name, and uuid8 within 63 bytes", () => {
+      const schema = buildTenantClinicUuidSchemaName(
+        "Acme Health",
+        "Main Clinic",
+        "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      );
+      expect(schema).toBe("acme_health_main_clinic_a1b2c3d4_clinic_schema");
+      expect(isValidTenantSchemaName(schema)).toBe(true);
+      expect(Buffer.byteLength(schema, "utf8")).toBeLessThanOrEqual(
+        MAX_PG_IDENT_BYTES,
+      );
+    });
+
+    it("deduplicates when tenant and clinic names normalize identically", () => {
+      const schema = buildTenantClinicUuidSchemaName(
+        "Al Noor Clinic",
+        "Al Noor Clinic",
+        "12345678abcdef00",
+      );
+      expect(schema).toBe("al_noor_clinic_12345678_clinic_schema");
+    });
+
+    it("truncates long combined names cleanly to fit MAX_UUID_SCHEMA_BASE_BYTES", () => {
+      const schema = buildTenantClinicUuidSchemaName(
+        "International Multi Specialty Health Organization",
+        "Downtown Diagnostic Center Branch",
+        "deadbeef12345678",
+      );
+      expect(Buffer.byteLength(schema, "utf8")).toBeLessThanOrEqual(
+        MAX_PG_IDENT_BYTES,
+      );
+      const basePart = schema.replace(/_deadbeef_clinic_schema$/, "");
+      expect(Buffer.byteLength(basePart, "utf8")).toBeLessThanOrEqual(
+        MAX_UUID_SCHEMA_BASE_BYTES,
+      );
+      expect(isValidTenantSchemaName(schema)).toBe(true);
     });
   });
 });

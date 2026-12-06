@@ -59,8 +59,10 @@ vi.mock("@/lib/provisioning/schema-verifier", () => ({
 
 import {
   claimNextProvisioningJob,
+  claimProvisioningJobById,
   enqueueProvisioningJob,
   executeProvisioningJob,
+  processProvisioningJobById,
   type ClaimedProvisioningJob,
 } from "@/lib/provisioning/provisioning-worker";
 
@@ -329,5 +331,83 @@ describe("provisioning-worker", () => {
         q.includes(`"status" = 'active'::clinic_core."TenantStatus"`),
       ),
     ).toBe(false);
+  });
+
+  it("claimProvisioningJobById claims a specific queued job with FOR UPDATE SKIP LOCKED and updates tenant status", async () => {
+    const queries: string[] = [];
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql);
+        if (sql.includes("FOR UPDATE SKIP LOCKED")) {
+          return { rows: [makeBaseJob()] };
+        }
+        return { rows: [] };
+      }),
+    } as unknown as PoolClient;
+
+    const job = await claimProvisioningJobById(client, JOB_ID, "worker-direct");
+    expect(job?.id).toBe(JOB_ID);
+    expect(queries[0]).toContain(`WHERE "id" = $1::uuid`);
+    expect(queries[0]).toContain("FOR UPDATE SKIP LOCKED");
+    expect(
+      queries.some((q) =>
+        q.includes(
+          `"provisioning_status" = 'running'::clinic_core."TenantProvisioningStatus"`,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("processProvisioningJobById claims and executes the specified job on DIRECT_URL pool and releases client", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("FOR UPDATE SKIP LOCKED")) {
+        return { rows: [makeBaseJob()] };
+      }
+      if (sql.includes('FROM clinic_core."tenants" t')) {
+        return {
+          rows: [
+            {
+              id: TENANT_ID,
+              schema_name: "acme_clinic_schema",
+              approval_status: "approved",
+              status: "provisioning",
+              owner_user_id: OWNER_USER_ID,
+              subscription_id: SUB_ID,
+              plan_status: "active",
+            },
+          ],
+        };
+      }
+      if (
+        sql.includes('UPDATE clinic_core."tenants"') &&
+        sql.includes("RETURNING")
+      ) {
+        return {
+          rows: [
+            {
+              tenant_name: "Acme Clinic",
+              owner_user_id: OWNER_USER_ID,
+              status: "active",
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM clinic_core."users"')) {
+        return { rows: [{ id: "66666666-6666-4666-8666-666666666666" }] };
+      }
+      return { rows: [] };
+    });
+    mockConnect.mockResolvedValueOnce({ query, release: mockRelease });
+
+    const res = await processProvisioningJobById(JOB_ID, {
+      workerId: "worker-immediate",
+    });
+
+    expect(res.claimed).toBe(true);
+    expect(res.status).toBe("completed");
+    expect(mockApplyMigrations).toHaveBeenCalledTimes(1);
+    expect(mockInitData).toHaveBeenCalledTimes(1);
+    expect(mockVerifySchema).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });

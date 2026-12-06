@@ -72,7 +72,8 @@ interface RawSubscriptionRow {
   status: string;
   billing_cycle: string;
   price: unknown;
-  discount: unknown;
+  discount?: unknown;
+  discount_amount?: unknown;
   currency: string;
   payment_status: string;
   payment_reference: string | null;
@@ -81,26 +82,106 @@ interface RawSubscriptionRow {
   updated_at: Date | string;
 }
 
-export interface TenantSnapshotDbClient {
+export interface CoreUserSummaryRow {
+  id: string;
+  auth_user_id: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  status: string;
+  created_at: Date | string;
+}
+
+export interface CoreTenantSnapshotRow {
+  id: string;
+  owner_user_id: string;
+  status: string;
+  owner: CoreUserSummaryRow;
+  subscription: RawSubscriptionRow | null;
+}
+
+export interface CoreTenantDbClient {
+  tenants: {
+    findUnique: (args: {
+      where: { id: string };
+      include: {
+        owner: {
+          select: {
+            id: true;
+            auth_user_id: true;
+            email: true;
+            full_name: true;
+            phone: true;
+            status: true;
+            created_at: true;
+          };
+        };
+        subscription: { include: typeof TENANT_SUBSCRIPTION_INCLUDE };
+      };
+    }) => Promise<CoreTenantSnapshotRow | null>;
+    findFirst: (args: {
+      where: { owner: { auth_user_id: string } };
+      orderBy: { created_at: "asc" };
+      include: {
+        owner: {
+          select: {
+            id: true;
+            auth_user_id: true;
+            email: true;
+            full_name: true;
+            phone: true;
+            status: true;
+            created_at: true;
+          };
+        };
+        subscription: { include: typeof TENANT_SUBSCRIPTION_INCLUDE };
+      };
+    }) => Promise<CoreTenantSnapshotRow | null>;
+  };
+}
+
+export interface PublicProfileLookupClient {
   profiles: {
     findUnique: (args: {
       where: { auth_user_id: string };
       select: typeof TENANT_OWNER_PROFILE_SELECT;
     }) => Promise<RawProfileRow | null>;
   };
-  tenant_subscriptions: {
-    findUnique: (args: {
-      where: { tenant_id: string };
-      include: typeof TENANT_SUBSCRIPTION_INCLUDE;
-    }) => Promise<RawSubscriptionRow | null>;
-  };
 }
+
+export interface ResolvedCoreTenant {
+  tenantId: string;
+  ownerUserId: string;
+  ownerAuthUserId: string;
+  tenant: CoreTenantSnapshotRow;
+}
+
+const CORE_TENANT_SNAPSHOT_INCLUDE = {
+  owner: {
+    select: {
+      id: true,
+      auth_user_id: true,
+      email: true,
+      full_name: true,
+      phone: true,
+      status: true,
+      created_at: true,
+    },
+  },
+  subscription: {
+    include: TENANT_SUBSCRIPTION_INCLUDE,
+  },
+} as const;
 
 function toIsoString(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+  return value instanceof Date
+    ? value.toISOString()
+    : new Date(value).toISOString();
 }
 
-function toNullableIsoString(value: Date | string | null | undefined): string | null {
+function toNullableIsoString(
+  value: Date | string | null | undefined,
+): string | null {
   if (value === null || value === undefined) return null;
   return toIsoString(value);
 }
@@ -144,12 +225,14 @@ export function serializeTenantProfile(
 }
 
 /**
- * Convert a Prisma `tenant_subscriptions` row (converting `Decimal` and `Date`
- * values) into a JSON-serializable object safe to return from Server Actions.
+ * Convert a `clinic_core.tenant_subscriptions` row (converting `Decimal` and
+ * `Date` values, supporting both `discount_amount` and `discount`) into a
+ * JSON-serializable object safe to return from Server Actions.
  */
 export function serializeTenantSubscription(
   row: RawSubscriptionRow,
 ): TenantSubscriptionRecord {
+  const rawDiscount = row.discount_amount ?? row.discount;
   return {
     id: row.id,
     tenant_id: row.tenant_id,
@@ -164,9 +247,9 @@ export function serializeTenantSubscription(
     billing_cycle: String(row.billing_cycle),
     price: Number(row.price),
     discount:
-      row.discount === null || row.discount === undefined
+      rawDiscount === null || rawDiscount === undefined
         ? null
-        : Number(row.discount),
+        : Number(rawDiscount),
     currency: row.currency,
     payment_status: String(row.payment_status),
     payment_reference: row.payment_reference ?? null,
@@ -177,108 +260,89 @@ export function serializeTenantSubscription(
 }
 
 /**
- * Fetch and serialize the owner `profiles` row and `tenant_subscriptions` row
- * strictly scoped to `ownerAuthUserId` (`auth.users.id` / `profiles.auth_user_id`).
+ * Resolve a `clinic_core.tenants` record from either `clinic_core.tenants.id`
+ * (= `public.clinics.id`) or the owner's `auth_user_id`.
  */
-export async function fetchTenantAccountSnapshot(
-  db: TenantSnapshotDbClient,
-  ownerAuthUserId: string,
-): Promise<TenantAccountSnapshot> {
-  const [profileRow, subscriptionRow] = await Promise.all([
-    db.profiles.findUnique({
-      where: { auth_user_id: ownerAuthUserId },
-      select: TENANT_OWNER_PROFILE_SELECT,
-    }),
-    db.tenant_subscriptions.findUnique({
-      where: { tenant_id: ownerAuthUserId },
-      include: TENANT_SUBSCRIPTION_INCLUDE,
-    }),
-  ]);
-
-  if (!profileRow) {
-    throw new Error(
-      `Owner profile not found for auth_user_id ${ownerAuthUserId}`,
-    );
+export async function resolveCoreTenant(
+  coreDb: CoreTenantDbClient,
+  tenantOrOwnerAuthId: string,
+): Promise<ResolvedCoreTenant | null> {
+  const byTenantId = await coreDb.tenants.findUnique({
+    where: { id: tenantOrOwnerAuthId },
+    include: CORE_TENANT_SNAPSHOT_INCLUDE,
+  });
+  if (byTenantId) {
+    return {
+      tenantId: byTenantId.id,
+      ownerUserId: byTenantId.owner_user_id,
+      ownerAuthUserId: byTenantId.owner.auth_user_id,
+      tenant: byTenantId,
+    };
   }
 
-  return {
-    subscription: subscriptionRow
-      ? serializeTenantSubscription(subscriptionRow)
-      : null,
-    profile: serializeTenantProfile(profileRow),
-  };
-}
+  const byOwnerAuthId = await coreDb.tenants.findFirst({
+    where: { owner: { auth_user_id: tenantOrOwnerAuthId } },
+    orderBy: { created_at: "asc" },
+    include: CORE_TENANT_SNAPSHOT_INCLUDE,
+  });
+  if (!byOwnerAuthId) return null;
 
-export interface OwnerLookupDbClient {
-  profiles: {
-    findUnique: (args: {
-      where: { auth_user_id: string };
-      select: { id: true; auth_user_id: true; role: true; is_owner: true };
-    }) => Promise<{
-      id: string;
-      auth_user_id: string;
-      role: string | null;
-      is_owner: boolean;
-    } | null>;
-  };
-  clinics: {
-    findUnique: (args: {
-      where: { id: string };
-      select: {
-        auth_user_id: true;
-        staff_profiles: {
-          where: { role: "owner" };
-          select: { id: true; auth_user_id: true };
-          take: 1;
-        };
-      };
-    }) => Promise<{
-      auth_user_id: string | null;
-      staff_profiles: Array<{ id: string; auth_user_id: string }>;
-    } | null>;
+  return {
+    tenantId: byOwnerAuthId.id,
+    ownerUserId: byOwnerAuthId.owner_user_id,
+    ownerAuthUserId: byOwnerAuthId.owner.auth_user_id,
+    tenant: byOwnerAuthId,
   };
 }
 
 /**
- * Resolve the tenant owner's `auth_user_id` from either an owner `auth_user_id`
- * directly or a legacy `clinics.id`. Returns `null` when no owner exists.
+ * Fetch and serialize a tenant's central `clinic_core` subscription and owner
+ * profile (enriching from `public.profiles` when provisioned, otherwise
+ * synthesizing from `clinic_core.users`).
  */
-export async function resolveTenantOwnerAuthId(
-  db: OwnerLookupDbClient,
-  tenantOrClinicId: string,
-): Promise<{ ownerAuthUserId: string; ownerProfileId: string | null } | null> {
-  const directOwner = await db.profiles.findUnique({
-    where: { auth_user_id: tenantOrClinicId },
-    select: { id: true, auth_user_id: true, role: true, is_owner: true },
-  });
-
-  if (directOwner && (directOwner.role === "owner" || directOwner.is_owner)) {
-    return {
-      ownerAuthUserId: directOwner.auth_user_id,
-      ownerProfileId: directOwner.id,
-    };
+export async function fetchCoreTenantAccountSnapshot(
+  coreDb: CoreTenantDbClient,
+  publicDb: PublicProfileLookupClient | null,
+  tenantOrOwnerAuthId: string,
+): Promise<TenantAccountSnapshot> {
+  const resolved = await resolveCoreTenant(coreDb, tenantOrOwnerAuthId);
+  if (!resolved) {
+    throw new Error(
+      `Tenant not found in clinic_core for identifier ${tenantOrOwnerAuthId}`,
+    );
   }
 
-  const clinic = await db.clinics.findUnique({
-    where: { id: tenantOrClinicId },
-    select: {
-      auth_user_id: true,
-      staff_profiles: {
-        where: { role: "owner" },
-        select: { id: true, auth_user_id: true },
-        take: 1,
-      },
-    },
-  });
+  const { tenant, ownerAuthUserId } = resolved;
+  const profileRow = publicDb
+    ? await publicDb.profiles.findUnique({
+        where: { auth_user_id: ownerAuthUserId },
+        select: TENANT_OWNER_PROFILE_SELECT,
+      })
+    : null;
 
-  if (!clinic) return null;
-
-  const ownerAuthUserId =
-    clinic.auth_user_id ?? clinic.staff_profiles[0]?.auth_user_id ?? null;
-  if (!ownerAuthUserId) return null;
+  const profile: TenantOwnerProfileRecord = profileRow
+    ? serializeTenantProfile(profileRow)
+    : {
+        id: tenant.owner.id,
+        auth_user_id: tenant.owner.auth_user_id,
+        tenant_id: tenant.id,
+        clinic_id: tenant.id,
+        branch_id: null,
+        full_name: tenant.owner.full_name ?? null,
+        email: tenant.owner.email ?? null,
+        phone: tenant.owner.phone ?? null,
+        specialty: null,
+        role: "owner",
+        is_owner: true,
+        status: String(tenant.owner.status),
+        is_profile_completed: tenant.status === "active",
+        created_at: toIsoString(tenant.owner.created_at),
+      };
 
   return {
-    ownerAuthUserId,
-    ownerProfileId: clinic.staff_profiles[0]?.id ?? null,
+    subscription: tenant.subscription
+      ? serializeTenantSubscription(tenant.subscription)
+      : null,
+    profile,
   };
 }

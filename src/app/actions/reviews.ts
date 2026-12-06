@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { isBypassRole } from "@/lib/rbac";
 import { requireCurrentPatient } from "@/lib/patient-auth";
@@ -32,8 +32,9 @@ export async function submitReview(data: SubmitReviewData) {
     }
 
     const { tenant, patient } = await requireCurrentPatient();
+    const db = getTenantDb(tenant.schemaName);
 
-    const appointment = await prisma.appointments.findFirst({
+    const appointment = await db.appointments.findFirst({
       where: {
         id: parsed.data.appointment_id,
         clinic_id: tenant.clinicId,
@@ -47,7 +48,7 @@ export async function submitReview(data: SubmitReviewData) {
       return { error: "Only your own completed appointments can be rated." };
     }
 
-    const existing = await prisma.appointment_reviews.findUnique({
+    const existing = await db.appointment_reviews.findUnique({
       where: { appointment_id: appointment.id },
       select: { id: true },
     });
@@ -55,7 +56,7 @@ export async function submitReview(data: SubmitReviewData) {
       return { error: "This appointment has already been rated." };
     }
 
-    await prisma.appointment_reviews.create({
+    await db.appointment_reviews.create({
       data: {
         appointment_id: appointment.id,
         clinic_id: tenant.clinicId,
@@ -79,8 +80,9 @@ export async function submitReview(data: SubmitReviewData) {
 export async function getMyReviews(): Promise<MyReview[]> {
   try {
     const { tenant, patient } = await requireCurrentPatient();
+    const db = getTenantDb(tenant.schemaName);
 
-    const reviews = await prisma.appointment_reviews.findMany({
+    const reviews = await db.appointment_reviews.findMany({
       where: { clinic_id: tenant.clinicId, patient_id: patient.id },
       select: { appointment_id: true, rating: true, status: true },
     });
@@ -101,8 +103,9 @@ export async function listClinicReviews(
 ): Promise<ClinicReview[] | { error: string }> {
   try {
     const tenant = await requireReviewModerator();
+    const db = getTenantDb(tenant.schemaName);
 
-    const reviews = await prisma.appointment_reviews.findMany({
+    const reviews = await db.appointment_reviews.findMany({
       where: {
         clinic_id: tenant.clinicId,
         ...(status ? { status } : {}),
@@ -148,8 +151,9 @@ export async function moderateReview(data: { review_id: string; status: "approve
     }
 
     const tenant = await requireReviewModerator();
+    const db = getTenantDb(tenant.schemaName);
 
-    const result = await prisma.appointment_reviews.updateMany({
+    const result = await db.appointment_reviews.updateMany({
       where: { id: parsed.data.review_id, clinic_id: tenant.clinicId },
       data: {
         status: parsed.data.status,

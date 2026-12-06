@@ -3,7 +3,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import {
   getSupabaseSession,
   requireAuthenticatedTenant,
@@ -59,6 +59,7 @@ async function createCookieBoundSupabaseClient() {
 }
 
 async function writeProfileAuditLog(params: {
+  db: TenantDbClient;
   clinicId: string | null;
   profileId: string;
   actorEmail: string | null;
@@ -68,7 +69,7 @@ async function writeProfileAuditLog(params: {
 }) {
   if (!params.clinicId) return;
   try {
-    await prisma.audit_logs.create({
+    await params.db.audit_logs.create({
       data: {
         tenant_id: params.clinicId,
         action: params.action,
@@ -87,11 +88,12 @@ async function writeProfileAuditLog(params: {
 
 export async function updateProfileBranch(branchId: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (tenant.role === "doctor") {
     // Doctors switch only among the branches they're assigned to within their
     // active clinic (validated against profile_branches).
-    const assigned = await prisma.profile_branches.findFirst({
+    const assigned = await db.profile_branches.findFirst({
       where: {
         profile_id: tenant.profileId,
         branch_id: branchId,
@@ -108,7 +110,7 @@ export async function updateProfileBranch(branchId: string) {
       throw new Error("Your branch is assigned by your clinic administrator");
     }
     // Owners/admins may switch to any branch linked to their clinic.
-    const link = await prisma.clinic_branches.findFirst({
+    const link = await db.clinic_branches.findFirst({
       where: { branch_id: branchId, clinic_id: tenant.clinicId },
       select: { id: true },
     });
@@ -134,8 +136,9 @@ export async function updateProfileBranch(branchId: string) {
  */
 export async function setActiveClinic(clinicId: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const assignment = await prisma.profile_branches.findFirst({
+  const assignment = await db.profile_branches.findFirst({
     where: { profile_id: tenant.profileId, clinic_id: clinicId },
     select: { branch_id: true },
     orderBy: { is_primary: "desc" },
@@ -174,9 +177,10 @@ export interface MyAssignments {
  */
 export async function getMyAssignments(): Promise<MyAssignments> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   if (tenant.role !== "doctor") return { clinics: [], branches: [] };
 
-  const rows = await prisma.profile_branches.findMany({
+  const rows = await db.profile_branches.findMany({
     where: { profile_id: tenant.profileId },
     select: {
       is_primary: true,
@@ -218,7 +222,8 @@ export async function getMyProfile(): Promise<UserProfileView | null> {
     return null;
   }
 
-  const profile = await prisma.profiles.findUnique({
+  const db = getTenantDb(tenant.schemaName);
+  const profile = await db.profiles.findUnique({
     where: { id: tenant.profileId },
     select: {
       id: true,
@@ -245,7 +250,7 @@ export async function getMyProfile(): Promise<UserProfileView | null> {
   if (!profile) return null;
 
   const linkedPatient = tenant.clinicId
-    ? await prisma.patients.findFirst({
+    ? await db.patients.findFirst({
         where: {
           profile_id: tenant.profileId,
           clinic_id: tenant.clinicId,
@@ -337,8 +342,9 @@ export async function updateMyProfileDetails(
     };
   }
 
+  const db = getTenantDb(tenant.schemaName);
   const fullName = parsed.data.full_name;
-  const currentProfile = await prisma.profiles.findUnique({
+  const currentProfile = await db.profiles.findUnique({
     where: { id: tenant.profileId },
     select: { full_name: true, email: true },
   });
@@ -352,7 +358,7 @@ export async function updateMyProfileDetails(
   }
 
   const linkedPatient = tenant.clinicId
-    ? await prisma.patients.findFirst({
+    ? await db.patients.findFirst({
         where: {
           profile_id: tenant.profileId,
           clinic_id: tenant.clinicId,
@@ -362,7 +368,7 @@ export async function updateMyProfileDetails(
       })
     : null;
 
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     await tx.profiles.update({
       where: { id: tenant.profileId },
       data: { full_name: fullName },
@@ -391,6 +397,7 @@ export async function updateMyProfileDetails(
   }
 
   await writeProfileAuditLog({
+    db,
     clinicId: tenant.clinicId,
     profileId: tenant.profileId,
     actorEmail: session.user.email ?? currentProfile.email ?? null,
@@ -452,8 +459,9 @@ export async function requestPhoneChangeOtp(
     };
   }
 
+  const db = getTenantDb(tenant.schemaName);
   const newPhone = parsed.data.newPhone;
-  const currentProfile = await prisma.profiles.findUnique({
+  const currentProfile = await db.profiles.findUnique({
     where: { id: tenant.profileId },
     select: { phone: true },
   });
@@ -475,7 +483,7 @@ export async function requestPhoneChangeOtp(
   }
 
   if (tenant.clinicId) {
-    const linkedPatient = await prisma.patients.findFirst({
+    const linkedPatient = await db.patients.findFirst({
       where: {
         profile_id: tenant.profileId,
         clinic_id: tenant.clinicId,
@@ -485,6 +493,7 @@ export async function requestPhoneChangeOtp(
     });
 
     const duplicate = await findClinicDuplicate({
+      ...(tenant.schemaName ? { db } : {}),
       clinicId: tenant.clinicId,
       phone: newPhone,
       excludeProfileId: tenant.profileId,
@@ -588,6 +597,7 @@ export async function verifyPhoneChangeOtp(
     };
   }
 
+  const db = getTenantDb(tenant.schemaName);
   const { newPhone, otp } = parsed.data;
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(PENDING_PHONE_COOKIE_NAME)?.value;
@@ -644,13 +654,13 @@ export async function verifyPhoneChangeOtp(
     };
   }
 
-  const currentProfile = await prisma.profiles.findUnique({
+  const currentProfile = await db.profiles.findUnique({
     where: { id: tenant.profileId },
     select: { phone: true },
   });
 
   const linkedPatient = tenant.clinicId
-    ? await prisma.patients.findFirst({
+    ? await db.patients.findFirst({
         where: {
           profile_id: tenant.profileId,
           clinic_id: tenant.clinicId,
@@ -662,6 +672,7 @@ export async function verifyPhoneChangeOtp(
 
   if (tenant.clinicId) {
     const duplicate = await findClinicDuplicate({
+      ...(tenant.schemaName ? { db } : {}),
       clinicId: tenant.clinicId,
       phone: newPhone,
       excludeProfileId: tenant.profileId,
@@ -678,7 +689,7 @@ export async function verifyPhoneChangeOtp(
     }
   }
 
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     await tx.profiles.update({
       where: { id: tenant.profileId },
       data: { phone: newPhone },
@@ -693,6 +704,7 @@ export async function verifyPhoneChangeOtp(
   });
 
   await writeProfileAuditLog({
+    db,
     clinicId: tenant.clinicId,
     profileId: tenant.profileId,
     actorEmail: authEmail,

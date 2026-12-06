@@ -2,7 +2,13 @@
 
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
+import {
+  getTenantDb,
+  runWithTenantSchema,
+  syncCoreTenantMembership,
+  type TenantDbClient,
+} from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
@@ -58,8 +64,9 @@ const personnelInclude = {
 
 export async function getPersonnel(page: "doctor" | "staff") {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  return prisma.profiles.findMany({
+  return db.profiles.findMany({
     where: {
       tenant_id: tenant.clinicId,
       role: { in: [...rolesForPersonnelPage(page)] },
@@ -77,8 +84,9 @@ export async function getPersonnel(page: "doctor" | "staff") {
  */
 export async function getPersonnelPageData(page: "doctor" | "staff") {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const currentClinic = await prisma.clinics.findUnique({
+  const currentClinic = await db.clinics.findUnique({
     where: { id: tenant.clinicId },
     select: { auth_user_id: true },
   });
@@ -95,7 +103,7 @@ export async function getPersonnelPageData(page: "doctor" | "staff") {
     branchLinks,
     specialties,
   ] = await Promise.all([
-    prisma.profiles.findMany({
+    db.profiles.findMany({
       where: {
         tenant_id: tenant.clinicId,
         role: { in: [...rolesForPersonnelPage(page)] },
@@ -103,12 +111,12 @@ export async function getPersonnelPageData(page: "doctor" | "staff") {
       include: personnelInclude,
       orderBy: { created_at: "desc" },
     }),
-    prisma.clinics.findMany({
+    db.clinics.findMany({
       where: ownerClinicWhere,
       select: { id: true, name: true, is_primary: true },
       orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
     }),
-    prisma.clinics.findMany({
+    db.clinics.findMany({
       where: ownerClinicWhere,
       select: {
         id: true,
@@ -125,13 +133,13 @@ export async function getPersonnelPageData(page: "doctor" | "staff") {
       },
       orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
     }),
-    prisma.clinic_branches.findMany({
+    db.clinic_branches.findMany({
       where: { clinic_id: tenant.clinicId },
       include: { branches: true },
       orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
     }),
     page === "doctor"
-      ? prisma.specialties.findMany({
+      ? prismaCore.specialties.findMany({
           where: { is_active: true },
           select: { id: true, name: true, name_ar: true, diagram_key: true },
           orderBy: [{ display_order: "asc" }, { name: "asc" }],
@@ -170,11 +178,12 @@ export async function getPersonnelPageData(page: "doctor" | "staff") {
  * unrelated field on a profile whose branch was later deactivated still works.
  */
 async function assertBranchInClinic(
+  db: TenantDbClient,
   branchId: string,
   clinicId: string,
   requireActive = true,
 ) {
-  const link = await prisma.clinic_branches.findFirst({
+  const link = await db.clinic_branches.findFirst({
     where: {
       branch_id: branchId,
       clinic_id: clinicId,
@@ -191,15 +200,18 @@ async function assertBranchInClinic(
  * Resolve the set of clinics owned by the same owner as the acting clinic.
  * Multi-branch assignments may only span these clinics — never another owner's.
  */
-async function getOwnerClinicIds(clinicId: string): Promise<Set<string>> {
-  const current = await prisma.clinics.findUnique({
+async function getOwnerClinicIds(
+  db: TenantDbClient,
+  clinicId: string,
+): Promise<Set<string>> {
+  const current = await db.clinics.findUnique({
     where: { id: clinicId },
     select: { auth_user_id: true },
   });
   const ownerAuthId = current?.auth_user_id ?? null;
   if (!ownerAuthId) return new Set([clinicId]);
 
-  const clinics = await prisma.clinics.findMany({
+  const clinics = await db.clinics.findMany({
     where: { auth_user_id: ownerAuthId },
     select: { id: true },
   });
@@ -219,6 +231,7 @@ interface DoctorPlan {
  * profile (so single-clinic code paths and the first-login default keep working).
  */
 async function resolveDoctorAssignments(
+  db: TenantDbClient,
   assignments: DoctorBranchAssignment[] | undefined,
   primaryBranchId: string | null | undefined,
   ownerClinicIds: Set<string>,
@@ -245,7 +258,7 @@ async function resolveDoctorAssignments(
   const uniqueClinicIds = Array.from(new Set(pairs.map((p) => p.clinic_id)));
   const uniqueBranchIds = Array.from(new Set(pairs.map((p) => p.branch_id)));
 
-  const validLinks = await prisma.clinic_branches.findMany({
+  const validLinks = await db.clinic_branches.findMany({
     where: {
       clinic_id: { in: uniqueClinicIds },
       branch_id: { in: uniqueBranchIds },
@@ -291,21 +304,24 @@ async function resolveDoctorAssignments(
  * later from the RBAC settings screens).
  */
 async function syncDoctorRoles(
+  schemaName: string | null | undefined,
   profileId: string,
   clinicIds: string[],
   actor: { id: string; email: string },
 ) {
-  for (const clinicId of clinicIds) {
-    const tenantRoles = await rbacService.getRoles(clinicId);
-    const rbacRole = findRbacRoleForProfileRole(tenantRoles, "doctor");
-    if (rbacRole) {
-      await rbacService.assignUserRoles(
-        clinicId,
-        { profileId, roleIds: [rbacRole.id] },
-        actor,
-      );
+  await runWithTenantSchema(schemaName, async () => {
+    for (const clinicId of clinicIds) {
+      const tenantRoles = await rbacService.getRoles(clinicId);
+      const rbacRole = findRbacRoleForProfileRole(tenantRoles, "doctor");
+      if (rbacRole) {
+        await rbacService.assignUserRoles(
+          clinicId,
+          { profileId, roleIds: [rbacRole.id] },
+          actor,
+        );
+      }
     }
-  }
+  });
 }
 
 /**
@@ -353,6 +369,7 @@ export async function upsertPersonnel(
 ): Promise<CreateAccountResult | { success: true }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("settings.users.manage");
     const validatedData = profileSchema.parse(data);
 
@@ -365,7 +382,7 @@ export async function upsertPersonnel(
     if (!isNewRecord) {
       // Scope the target profile to the acting tenant — never trust the id from
       // the client payload (prevents cross-tenant profile takeover).
-      const existing = await prisma.profiles.findFirst({
+      const existing = await db.profiles.findFirst({
         where: { id: validatedData.id, tenant_id: tenant.clinicId },
         select: { id: true, branch_id: true, role: true },
       });
@@ -375,15 +392,16 @@ export async function upsertPersonnel(
 
       // Doctor edit: replace the (clinic, branch) assignment set + schedule.
       if (isMultiBranchRole(existing.role) && validatedData.assignments) {
-        const ownerClinicIds = await getOwnerClinicIds(tenant.clinicId);
+        const ownerClinicIds = await getOwnerClinicIds(db, tenant.clinicId);
         const plan = await resolveDoctorAssignments(
+          db,
           validatedData.assignments,
           validatedData.primary_branch_id,
           ownerClinicIds,
         );
         const availability = resolveAvailabilityPayload(validatedData);
 
-        await prisma.$transaction(async (tx) => {
+        await db.$transaction(async (tx) => {
           await tx.profiles.update({
             where: { id: existing.id },
             data: {
@@ -407,6 +425,7 @@ export async function upsertPersonnel(
         });
 
         await syncDoctorRoles(
+          tenant.schemaName,
           existing.id,
           [...new Set(plan.rows.map((r) => r.clinic_id))],
           actor,
@@ -419,13 +438,14 @@ export async function upsertPersonnel(
       // Non-doctor edit: single-branch update (unchanged behavior).
       if (validatedData.branch_id) {
         await assertBranchInClinic(
+          db,
           validatedData.branch_id,
           tenant.clinicId,
           validatedData.branch_id !== existing.branch_id,
         );
       }
 
-      await prisma.profiles.update({
+      await db.profiles.update({
         where: { id: existing.id },
         data: {
           full_name: validatedData.full_name,
@@ -447,33 +467,27 @@ export async function upsertPersonnel(
       return { error: "Email is required to invite a new user" };
     }
 
-    // The invite form selects a ProfileRole enum value; only clinic staff roles
-    // may be granted through this flow.
     const roleResult = invitableRoleEnum.safeParse(validatedData.role);
     if (!roleResult.success) {
       return { error: "A valid role is required to invite a new user" };
     }
     const profileRole = roleResult.data;
 
-    // Resolve where the new profile "lives" (home clinic + branch). Doctors derive
-    // it from their assignment set; other roles use the acting clinic + a single
-    // (optional/required) branch.
     let doctorPlan: DoctorPlan | null = null;
     if (isMultiBranchRole(profileRole)) {
-      const ownerClinicIds = await getOwnerClinicIds(tenant.clinicId);
+      const ownerClinicIds = await getOwnerClinicIds(db, tenant.clinicId);
       doctorPlan = await resolveDoctorAssignments(
+        db,
         validatedData.assignments,
         validatedData.primary_branch_id,
         ownerClinicIds,
       );
     } else {
-      // Branch-locked roles (staff/pharmacist/receptionist) must have a home
-      // branch; for other roles (e.g. admin) branch is optional/informational.
       if (isBranchLockedRole(profileRole) && !validatedData.branch_id) {
         return { error: "A branch is required to invite a new user" };
       }
       if (validatedData.branch_id) {
-        await assertBranchInClinic(validatedData.branch_id, tenant.clinicId);
+        await assertBranchInClinic(db, validatedData.branch_id, tenant.clinicId);
       }
     }
 
@@ -490,6 +504,7 @@ export async function upsertPersonnel(
       clinicId: homeClinicId,
       email: validatedData.email,
       phone: validatedData.phone,
+      db,
     });
     if (duplicate) {
       return { error: duplicateMessage(duplicate) };
@@ -505,8 +520,9 @@ export async function upsertPersonnel(
       },
     });
 
+    let createdProfileId: string;
     try {
-      const profile = await prisma.profiles.upsert({
+      const profile = await db.profiles.upsert({
         where: { auth_user_id: user.id },
         update: {
           tenant_id: homeClinicId,
@@ -538,32 +554,33 @@ export async function upsertPersonnel(
           ...doctorAvailability,
         },
       });
+      createdProfileId = profile.id;
 
       if (doctorPlan) {
-        // Record the full (clinic, branch) assignment set and grant the doctor
-        // role in every assigned clinic.
-        await prisma.profile_branches.deleteMany({
+        await db.profile_branches.deleteMany({
           where: { profile_id: profile.id },
         });
-        await prisma.profile_branches.createMany({
+        await db.profile_branches.createMany({
           data: doctorPlan.rows.map((r) => ({ profile_id: profile.id, ...r })),
         });
         await syncDoctorRoles(
+          tenant.schemaName,
           profile.id,
           [...new Set(doctorPlan.rows.map((r) => r.clinic_id))],
           actor,
         );
       } else {
-        // Single-clinic RBAC assignment (staff/admin/etc.).
-        const tenantRoles = await rbacService.getRoles(tenant.clinicId);
-        const rbacRole = findRbacRoleForProfileRole(tenantRoles, profileRole);
-        if (rbacRole) {
-          await rbacService.assignUserRoles(
-            tenant.clinicId,
-            { profileId: profile.id, roleIds: [rbacRole.id] },
-            actor,
-          );
-        }
+        await runWithTenantSchema(tenant.schemaName, async () => {
+          const tenantRoles = await rbacService.getRoles(tenant.clinicId);
+          const rbacRole = findRbacRoleForProfileRole(tenantRoles, profileRole);
+          if (rbacRole) {
+            await rbacService.assignUserRoles(
+              tenant.clinicId,
+              { profileId: profile.id, roleIds: [rbacRole.id] },
+              actor,
+            );
+          }
+        });
       }
     } catch (error) {
       console.error("Personnel creation failed, rolling back auth user:", error);
@@ -574,6 +591,19 @@ export async function upsertPersonnel(
         error: "Failed to create the profile. The invitation was rolled back.",
       };
     }
+
+    await syncCoreTenantMembership({
+      authUserId: user.id,
+      email: validatedData.email,
+      fullName: validatedData.full_name,
+      phone: validatedData.phone ?? null,
+      coreTenantId: tenant.coreTenantId,
+      tenantProfileId: createdProfileId,
+      role: profileRole,
+      status: validatedData.status === "blocked" ? "blocked" : "active",
+    }).catch((err) => {
+      console.error("[personnel] syncCoreTenantMembership failed:", err);
+    });
 
     revalidatePersonnelAndBookingPaths();
     return { success: true, tempPassword, fullName: validatedData.full_name };
@@ -594,6 +624,7 @@ export async function updateOwnerDoctorAvailability(
 ): Promise<{ success: true } | { error: string }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     if (!tenant.is_owner && tenant.role !== "owner") {
       return { error: "Only the clinic owner can update the owner schedule" };
     }
@@ -603,7 +634,7 @@ export async function updateOwnerDoctorAvailability(
       (a, b) => a - b,
     );
 
-    await prisma.profiles.update({
+    await db.profiles.update({
       where: { id: tenant.profileId },
       data: {
         available_from: parsed.available_from,
@@ -628,9 +659,10 @@ export async function deletePersonnel(
 ): Promise<{ success: true } | { error: string }> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("settings.users.manage");
 
-    const existing = await prisma.profiles.findFirst({
+    const existing = await db.profiles.findFirst({
       where: { id, tenant_id: tenant.clinicId },
       select: { id: true, role: true, is_owner: true },
     });
@@ -647,7 +679,7 @@ export async function deletePersonnel(
       return { error: "Clinic owner profiles cannot be deleted." };
     }
 
-    await prisma.profiles.delete({
+    await db.profiles.delete({
       where: { id: existing.id },
     });
 

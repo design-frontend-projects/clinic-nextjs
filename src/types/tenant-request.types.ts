@@ -164,7 +164,7 @@ export const approveTenantRequestSchema = z.object({
   startDate: z.string().min(1, "Start date is required"),
   endDate: z.string().optional().nullable(),
   gracePeriodDays: z.coerce.number().int().min(0).max(365).default(7),
-  paymentStatus: paymentStatusEnum.default("paid"),
+  paymentStatus: paymentStatusEnum.default("succeeded"),
   paymentReference: z.string().trim().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
 });

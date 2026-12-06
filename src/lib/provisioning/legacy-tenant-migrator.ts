@@ -51,15 +51,14 @@ export const TENANT_COPY_TABLE_PLAN: readonly TableCopySpec[] = [
     table: "clinics",
     buildInsertSql: (s, ctx) => `
       INSERT INTO ${s}."clinics" (
-        "id", "name", "registration_number", "email", "phone", "subscription_plan",
-        "status", "request_ref", "activated_at", "reviewed_by", "reviewed_at",
-        "rejection_reason", "created_at", "updated_at", "is_primary", "auth_user_id",
+        "id", "name", "registration_number", "email", "phone",
+        "status", "activated_at", "created_at", "updated_at", "is_primary", "auth_user_id",
         "onboarding_completed_at", "have_pharmacy", "have_lab", "have_radio_center", "specialty_id"
       )
       SELECT
-        c."id", c."name", c."registration_number", c."email", c."phone", c."subscription_plan",
-        c."status"::TEXT::${s}."ClinicStatus", c."request_ref", c."activated_at", c."reviewed_by", c."reviewed_at",
-        c."rejection_reason", c."created_at", c."updated_at", c."is_primary", c."auth_user_id",
+        c."id", c."name", c."registration_number", c."email", c."phone",
+        c."status"::TEXT::${s}."ClinicStatus", c."activated_at",
+        c."created_at", c."updated_at", c."is_primary", c."auth_user_id",
         c."onboarding_completed_at", c."have_pharmacy", c."have_lab", c."have_radio_center", c."specialty_id"
       FROM public."clinics" c
       WHERE c."id" = ANY(${ctx.clinicIdsArraySql})

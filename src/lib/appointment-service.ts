@@ -1,4 +1,8 @@
 import { prisma } from "@/lib/prisma";
+import {
+  syncCoreTenantMembership,
+  type TenantDbClient,
+} from "@/lib/db/tenant-context";
 import { createUserAccount, rollbackAuthUser } from "@/lib/invitations";
 import { findClinicDuplicate, duplicateMessage } from "@/lib/user-creation";
 import { getAppointmentPatientStatusError } from "@/lib/patient-status";
@@ -18,6 +22,7 @@ import {
 export interface AppointmentScope {
   clinicId: string;
   branchId: string | null;
+  coreTenantId?: string | null;
 }
 
 export interface CreateAppointmentInput {
@@ -38,8 +43,9 @@ export type RegisterPatientResult =
 export async function createAppointmentForScope(
   scope: AppointmentScope,
   data: CreateAppointmentInput,
+  db: TenantDbClient = prisma,
 ) {
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { id: data.patient_id, clinic_id: scope.clinicId },
     select: { id: true, status: true, deleted_at: true },
   });
@@ -53,7 +59,7 @@ export async function createAppointmentForScope(
 
   const appointmentDate = new Date(data.appointment_date);
 
-  return prisma.appointments.create({
+  return db.appointments.create({
     data: {
       clinic_id: scope.clinicId,
       branch_id: scope.branchId,
@@ -76,6 +82,7 @@ export async function createAppointmentForScope(
 export async function registerPatientWithAppointmentForScope(
   scope: AppointmentScope,
   data: CreateAppointmentWithPatientData,
+  db: TenantDbClient = prisma,
 ): Promise<RegisterPatientResult> {
   const parsed = createAppointmentWithPatientSchema.safeParse(data);
   if (!parsed.success) {
@@ -90,6 +97,7 @@ export async function registerPatientWithAppointmentForScope(
     clinicId: scope.clinicId,
     email: patientData.email,
     phone: patientData.phone,
+    db,
   });
   if (duplicate) {
     return { error: duplicateMessage(duplicate) };
@@ -114,9 +122,10 @@ export async function registerPatientWithAppointmentForScope(
     return { error: message };
   }
 
+  let createdProfileId: string | null = null;
   // Insert new profile, patient, and appointment in a transaction.
   try {
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       const fullName =
         `${patientData.first_name} ${patientData.last_name}`.trim();
 
@@ -145,6 +154,7 @@ export async function registerPatientWithAppointmentForScope(
           is_profile_completed: false,
         },
       });
+      createdProfileId = profile.id;
 
       // 2. Create the patient record.
       const patient = await tx.patients.create({
@@ -186,6 +196,21 @@ export async function registerPatientWithAppointmentForScope(
     // Rollback the auth user if any DB operation fails.
     await rollbackAuthUser(account.user.id);
     return { error: "Failed to save patient records. Process rolled back." };
+  }
+
+  if (scope.coreTenantId) {
+    await syncCoreTenantMembership({
+      authUserId: account.user.id,
+      email: patientData.email,
+      fullName: `${patientData.first_name} ${patientData.last_name}`.trim(),
+      phone: patientData.phone ?? null,
+      coreTenantId: scope.coreTenantId,
+      tenantProfileId: createdProfileId,
+      role: "patient",
+      status: "active",
+    }).catch((err) => {
+      console.error("[appointment-service] syncCoreTenantMembership failed:", err);
+    });
   }
 
   return { success: true, tempPassword: account.tempPassword };

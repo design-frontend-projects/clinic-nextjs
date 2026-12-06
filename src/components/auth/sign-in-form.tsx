@@ -126,6 +126,10 @@ export function SignInForm() {
         return t("blocked.descriptions.under_review", {
           ref: blockedAccess.requestRef || "—",
         });
+      case "provisioning":
+        return t("blocked.descriptions.provisioning", {
+          ref: blockedAccess.requestRef || "—",
+        });
       case "rejected":
         return blockedAccess.reason
           ? t("blocked.descriptions.rejectedWithReason", {

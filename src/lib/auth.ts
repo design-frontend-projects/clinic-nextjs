@@ -5,12 +5,20 @@ import { isBranchLockedRole, isMultiBranchRole } from "@/types/clinic.types";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import type { ClinicStatus } from "@prisma/client";
 import type { PlatformAdminRole } from "@/generated/prisma-core";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import { loadCoreUserByAuthId } from "@/lib/platform-admin";
+import { planToLegacyTier } from "@/lib/subscription-provisioning";
 import {
   evaluateTenantAccess,
   type TenantAccessDenied,
   type TenantAccessResult,
 } from "@/lib/tenant-access";
+import {
+  extractActiveRbacRoleNames,
+  isCorePlatformAdmin,
+  resolveEffectiveProfileRole,
+} from "@/lib/role-resolution";
 
 export interface TenantInfo {
   userId: string;
@@ -36,13 +44,11 @@ export interface TenantInfo {
   branchName: string | null;
   branchLocked: boolean;
   auth_user_id: string;
+  schemaName?: string | null;
+  coreTenantId?: string | null;
+  isLegacyPublicTenant?: boolean;
   access: TenantAccessResult;
 }
-import {
-  extractActiveRbacRoleNames,
-  isCorePlatformAdmin,
-  resolveEffectiveProfileRole,
-} from "@/lib/role-resolution";
 
 /**
  * Helper to fetch the current authenticated user from cookies (server-side).
@@ -51,58 +57,129 @@ import {
  * Supabase Auth server, instead of `getSession()` — the latter returns whatever is
  * in the cookie store without verifying it and is unsafe to trust on the server.
  *
- * The return value is shaped as `{ user }` so callers reading `session.user`
- * continue to work unchanged.
- *
  * Wrapped in React `cache()` so the `getUser()` round-trip to the Supabase Auth
- * server runs at most once per request, even though several call sites (and
- * `getTenantInfo`) invoke it during the same render.
+ * server runs at most once per request.
  */
 export const getSupabaseSession = reactCache(async () => {
   const cookieStore = await cookies();
   const { url, anonKey } = getSupabaseEnv();
-  const supabase = createServerClient(
-    url,
-    anonKey,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) => {
-              cookieStore.set(name, value, options);
-            });
-          } catch (error) {
-            // The `set` method was called from a Server Component.
-            // This can be ignored if you have middleware refreshing user sessions.
-          }
-        },
+  const supabase = createServerClient(url, anonKey, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll();
+      },
+      setAll(cookiesToSet) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options);
+          });
+        } catch {
+          // The `set` method was called from a Server Component.
+        }
       },
     },
-  );
+  });
 
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) {
-    // A missing/expired session surfaces here as an AuthSessionMissingError; that
-    // is an expected "not signed in" state, not an operational failure to log.
     return null;
   }
   return { user: data.user };
 });
 
+interface CoreTenantWithMeta {
+  id: string;
+  tenant_name: string;
+  schema_name: string | null;
+  status: string;
+  provisioning_status: string;
+  activated_at: Date | null;
+  registration: {
+    request_ref: string;
+    clinic_name: string;
+    schema_name: string | null;
+    rejection_reason: string | null;
+  } | null;
+  subscription: {
+    status: string;
+    payment_status: string;
+    start_date: Date;
+    end_date: Date | null;
+    activated_at: Date | null;
+    billing_cycle: string;
+    price: unknown;
+    grace_period_days: number;
+    plan: {
+      name: string;
+      price: unknown;
+    } | null;
+  } | null;
+}
+
+const CORE_TENANT_INCLUDE = {
+  registration: {
+    select: {
+      request_ref: true,
+      clinic_name: true,
+      schema_name: true,
+      rejection_reason: true,
+    },
+  },
+  subscription: {
+    select: {
+      status: true,
+      payment_status: true,
+      start_date: true,
+      end_date: true,
+      activated_at: true,
+      billing_cycle: true,
+      price: true,
+      grace_period_days: true,
+      plan: {
+        select: {
+          name: true,
+          price: true,
+        },
+      },
+    },
+  },
+} as const;
+
+async function resolveCoreSpecialtyMeta(
+  specialtyId: string | null | undefined,
+): Promise<{
+  id: string;
+  name: string;
+  name_ar: string | null;
+  diagram_key: string;
+} | null> {
+  if (!specialtyId || !prismaCore.specialties?.findUnique) {
+    return null;
+  }
+  try {
+    return await prismaCore.specialties.findUnique({
+      where: { id: specialtyId },
+      select: {
+        id: true,
+        name: true,
+        name_ar: true,
+        diagram_key: true,
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Retrieve tenant information for the currently logged‑in user. This replaces the
- * legacy Clerk‑based `getTenantInfo` implementation.
+ * Retrieve tenant information for the currently logged-in user.
  *
- * The function reads the user ID from the Supabase session, then looks up the
- * associated profile and clinic in the Prisma database. All queries are scoped
- * to the tenant using the `tenantId` column – ensure your Prisma models include
- * this field and have RLS policies defined in Supabase.
- *
- * Wrapped in React `cache()` so the profile/clinic/branch lookups run once per
- * request no matter how many actions or layout branches call it during a render.
+ * Resolves the user's `clinic_core` membership / tenant + `schema_name` (from
+ * `tenant_registrations.schema_name` / `tenants.schema_name`) FIRST, enforces
+ * central platform gates, and then queries operational profile/clinic/branch
+ * data strictly from `getTenantPrisma(schemaName)` (falling back to legacy
+ * `public` `prisma` only for pre-existing active tenants whose `schema_name`
+ * is still `NULL`).
  */
 export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => {
   const session = await getSupabaseSession();
@@ -142,15 +219,199 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       branchName: null,
       branchLocked: false,
       auth_user_id: userId,
+      schemaName: null,
+      coreTenantId: null,
+      isLegacyPublicTenant: false,
       access,
     };
   }
 
-  // Import Prisma client from the shared lib.
-  const { prisma } = await import("@/lib/prisma");
+  let coreTenant: CoreTenantWithMeta | null = null;
+  let coreMembershipRole: string | null = null;
+  let coreMembershipStatus: string | null = null;
+  let coreUserRecord: {
+    id: string;
+    email: string;
+    full_name: string | null;
+    status: string;
+  } | null = null;
 
-  const profile = await prisma.profiles.findFirst({
-    where: { auth_user_id: userId }, // Adjust field if you store Supabase user ID elsewhere
+  try {
+    if (prismaCore.users?.findUnique) {
+      const userWithTenants = await prismaCore.users.findUnique({
+        where: { auth_user_id: userId },
+        select: {
+          id: true,
+          email: true,
+          full_name: true,
+          status: true,
+          tenant_memberships: {
+            include: {
+              tenant: { include: CORE_TENANT_INCLUDE },
+            },
+            orderBy: [{ is_primary_owner: "desc" }, { created_at: "asc" }],
+          },
+          owned_tenants: {
+            include: CORE_TENANT_INCLUDE,
+            orderBy: { created_at: "asc" },
+          },
+        },
+      });
+
+      if (userWithTenants) {
+        coreUserRecord = {
+          id: userWithTenants.id,
+          email: userWithTenants.email,
+          full_name: userWithTenants.full_name,
+          status: userWithTenants.status,
+        };
+
+        const memberships = userWithTenants.tenant_memberships ?? [];
+        const ownedTenants = userWithTenants.owned_tenants ?? [];
+
+        const activeMembership =
+          memberships.find(
+            (m) => m.status === "active" && m.tenant.status === "active",
+          ) ??
+          memberships.find((m) => m.status === "active") ??
+          memberships[0];
+
+        if (activeMembership) {
+          coreTenant = activeMembership.tenant as unknown as CoreTenantWithMeta;
+          coreMembershipRole = activeMembership.role;
+          coreMembershipStatus = activeMembership.status;
+        } else if (ownedTenants.length > 0) {
+          const activeOwned =
+            ownedTenants.find((t) => t.status === "active") ??
+            ownedTenants[0];
+          coreTenant = activeOwned as unknown as CoreTenantWithMeta;
+          coreMembershipRole = "owner";
+          coreMembershipStatus = userWithTenants.status;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[auth] Failed to resolve clinic_core tenant context:", err);
+  }
+
+  const loadedSchemaName = coreTenant
+    ? (coreTenant.registration?.schema_name ?? coreTenant.schema_name ?? null)
+    : null;
+
+  const isLegacyPublicTenant = !loadedSchemaName;
+
+  if (coreTenant) {
+    const coreSub = coreTenant.subscription;
+    const precheckAccess = evaluateTenantAccess({
+      role: coreMembershipRole ?? "owner",
+      profileStatus:
+        coreMembershipStatus === "blocked"
+          ? "blocked"
+          : coreUserRecord?.status ?? "active",
+      clinic: {
+        status: coreTenant.status,
+        request_ref: coreTenant.registration?.request_ref ?? null,
+        rejection_reason: coreTenant.registration?.rejection_reason ?? null,
+        activated_at: coreTenant.activated_at,
+      },
+      subscription: coreSub
+        ? {
+            status: String(coreSub.status),
+            payment_status: String(coreSub.payment_status),
+            start_date: coreSub.start_date,
+            end_date: coreSub.end_date,
+            activated_at: coreSub.activated_at,
+            billing_cycle: String(coreSub.billing_cycle),
+            price: Number(coreSub.price),
+            grace_period_days: coreSub.grace_period_days,
+          }
+        : null,
+    });
+
+    if (!precheckAccess.allowed) {
+      return {
+        userId,
+        orgId: null,
+        profileId: coreUserRecord?.id ?? userId,
+        role: coreMembershipRole ?? "owner",
+        isPlatformAdmin: false,
+        platformRole: null,
+        fullName: coreUserRecord?.full_name ?? null,
+        email: coreUserRecord?.email ?? null,
+        profileStatus: coreUserRecord?.status ?? "inactive",
+        is_profile_completed: false,
+        is_owner: coreMembershipRole === "owner",
+        clinicId: coreTenant.id,
+        clinicName:
+          coreTenant.registration?.clinic_name || coreTenant.tenant_name,
+        clinicStatus: null,
+        clinicSpecialtyId: null,
+        clinicSpecialtyName: null,
+        clinicSpecialtyNameAr: null,
+        clinicDiagramKey: null,
+        subscriptionPlan: coreSub?.plan
+          ? planToLegacyTier(coreSub.plan)
+          : "free",
+        branchId: null,
+        branchName: null,
+        branchLocked: false,
+        auth_user_id: userId,
+        schemaName: loadedSchemaName,
+        coreTenantId: coreTenant.id,
+        isLegacyPublicTenant: false,
+        access: precheckAccess,
+      };
+    }
+
+    const canFallbackToLegacyPublic =
+      !loadedSchemaName &&
+      coreTenant.status === "active" &&
+      coreTenant.provisioning_status === "not_started";
+
+    if (!loadedSchemaName && !canFallbackToLegacyPublic) {
+      return {
+        userId,
+        orgId: null,
+        profileId: coreUserRecord?.id ?? userId,
+        role: coreMembershipRole ?? "owner",
+        isPlatformAdmin: false,
+        platformRole: null,
+        fullName: coreUserRecord?.full_name ?? null,
+        email: coreUserRecord?.email ?? null,
+        profileStatus: coreUserRecord?.status ?? "active",
+        is_profile_completed: false,
+        is_owner: coreMembershipRole === "owner",
+        clinicId: coreTenant.id,
+        clinicName:
+          coreTenant.registration?.clinic_name || coreTenant.tenant_name,
+        clinicStatus: null,
+        clinicSpecialtyId: null,
+        clinicSpecialtyName: null,
+        clinicSpecialtyNameAr: null,
+        clinicDiagramKey: null,
+        subscriptionPlan: coreSub?.plan
+          ? planToLegacyTier(coreSub.plan)
+          : "free",
+        branchId: null,
+        branchName: null,
+        branchLocked: false,
+        auth_user_id: userId,
+        schemaName: null,
+        coreTenantId: coreTenant.id,
+        isLegacyPublicTenant: false,
+        access: {
+          allowed: false,
+          code: "provisioning",
+          requestRef: coreTenant.registration?.request_ref ?? null,
+        },
+      };
+    }
+  }
+
+  const db = getTenantDb(loadedSchemaName);
+
+  const profile = await db.profiles.findFirst({
+    where: { auth_user_id: userId },
     select: {
       id: true,
       role: true,
@@ -187,16 +448,11 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
 
   let tenantId = isPlatformAppOwner ? null : profile.tenant_id;
 
-  // Self-heal: an invited user (doctor/staff) whose profile.tenant_id was never
-  // persisted (e.g. the post-invite upsert didn't complete, so only the
-  // `on_auth_user_created` trigger's NULL-tenant row survived) can still be
-  // recovered — `user_roles.tenant_id` is stamped with the clinic at invite time.
-  // Reconstruct the link and persist it so this is a one-time repair.
   if (!isPlatformAppOwner && !tenantId && !profile.is_owner) {
     let recoveredTenantId =
       profile.user_roles?.find((ur) => ur.tenant_id)?.tenant_id ?? null;
     if (!recoveredTenantId && profile.user_roles === undefined) {
-      const userRole = await prisma.user_roles.findFirst({
+      const userRole = await db.user_roles.findFirst({
         where: { profile_id: profile.id, is_active: true, deleted_at: null },
         select: { tenant_id: true },
       });
@@ -205,27 +461,20 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     if (recoveredTenantId) {
       tenantId = recoveredTenantId;
       try {
-        await prisma.profiles.update({
+        await db.profiles.update({
           where: { id: profile.id },
           data: { tenant_id: tenantId, clinic_id: tenantId },
         });
       } catch {
-        // Non-fatal: the read path still succeeds with the recovered tenantId
-        // even if persisting the repair fails.
+        // Non-fatal repair failure
       }
     }
   }
 
-  // Doctors can be assigned across multiple clinics/branches (profile_branches).
-  // Their active clinic + branch are cookie-driven (like the owner/admin branch
-  // switcher) but validated against their assignments; the home clinic
-  // (profile.tenant_id) and its primary branch are the defaults on first login.
-  // When a doctor has assignment rows the active clinic drives tenant scoping,
-  // so it must be resolved BEFORE the clinic lookup below.
   let doctorHasAssignments = false;
   let doctorActiveBranchId: string | null = null;
   if (!isPlatformAppOwner && isMultiBranchRole(effectiveRole)) {
-    const assignments = await prisma.profile_branches.findMany({
+    const assignments = await db.profile_branches.findMany({
       where: { profile_id: profile.id },
       select: { clinic_id: true, branch_id: true, is_primary: true },
     });
@@ -265,63 +514,37 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     id: true,
     name: true,
     auth_user_id: true,
-    subscription_plan: true,
     status: true,
-    request_ref: true,
     activated_at: true,
-    rejection_reason: true,
     specialty_id: true,
-    specialty: {
-      select: {
-        id: true,
-        name: true,
-        name_ar: true,
-        diagram_key: true,
-      },
-    },
   } as const;
 
   const baseClinicSelect = {
     id: true,
     name: true,
     auth_user_id: true,
-    subscription_plan: true,
     status: true,
   } as const;
 
   const queryFullClinic = () =>
     tenantId
-      ? prisma.clinics.findUnique({
+      ? db.clinics.findUnique({
           where: { id: tenantId },
           select: clinicSelect,
         })
-      : prisma.clinics.findFirst({
+      : db.clinics.findFirst({
           where: { auth_user_id: userId, AND: { is_primary: true } },
           select: clinicSelect,
         });
 
-  type ClinicQueryResult = Awaited<ReturnType<typeof queryFullClinic>>;
-
-  const queryBaseClinic = async (): Promise<ClinicQueryResult> => {
-    const row = tenantId
-      ? await prisma.clinics.findUnique({
-          where: { id: tenantId },
-          select: baseClinicSelect,
-        })
-      : await prisma.clinics.findFirst({
-          where: { auth_user_id: userId, AND: { is_primary: true } },
-          select: baseClinicSelect,
-        });
-    if (!row) return null;
-    return {
-      ...row,
-      request_ref: null,
-      activated_at: null,
-      rejection_reason: null,
-      specialty_id: null,
-      specialty: null,
-    };
-  };
+  type ClinicQueryResult = {
+    id: string;
+    name: string;
+    auth_user_id: string | null;
+    status: ClinicStatus;
+    activated_at: Date | null;
+    specialty_id: string | null;
+  } | null;
 
   let clinic: ClinicQueryResult = null;
   if (!isPlatformAppOwner) {
@@ -335,66 +558,63 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       if (code !== "P2022") {
         throw err;
       }
-      console.warn(
-        "[auth] Missing columns in DB (P2022) — apply prisma/migrations/27_tenant_approval_and_subscription_gate.sql. Falling back to base clinic columns.",
-      );
-      clinic = await queryBaseClinic();
+      const row = tenantId
+        ? await db.clinics.findUnique({
+            where: { id: tenantId },
+            select: baseClinicSelect,
+          })
+        : await db.clinics.findFirst({
+            where: { auth_user_id: userId, AND: { is_primary: true } },
+            select: baseClinicSelect,
+          });
+      clinic = row
+        ? {
+            ...row,
+            activated_at: null,
+            specialty_id: null,
+          }
+        : null;
     }
   }
 
-  // Subscriptions live on the tenant owner's auth_user_id so every clinic
-  // owned by the same user shares one subscription plan.
-  const subscriptionOwnerAuthId =
-    clinic?.auth_user_id ?? (profile.is_owner ? userId : null);
+  const clinicSpecialty =
+    !isPlatformAppOwner && clinic?.specialty_id
+      ? await resolveCoreSpecialtyMeta(clinic.specialty_id)
+      : null;
 
-  let ownerSubscription: {
-    status: string;
-    payment_status: string;
-    start_date: Date;
-    end_date: Date | null;
-    activated_at: Date | null;
-    billing_cycle: string;
-    price: unknown;
-    grace_period_days: number;
-  } | null = null;
-
-  if (!isPlatformAppOwner && subscriptionOwnerAuthId) {
+  // If no coreTenant was found via user memberships/ownership, attempt lookup
+  // by legacy clinic.id / clinic.auth_user_id.
+  if (!isPlatformAppOwner && !coreTenant) {
+    const subscriptionOwnerAuthId =
+      clinic?.auth_user_id ?? (profile.is_owner ? userId : null);
     try {
-      ownerSubscription = await prisma.tenant_subscriptions.findUnique({
-        where: { tenant_id: subscriptionOwnerAuthId },
-        select: {
-          status: true,
-          payment_status: true,
-          start_date: true,
-          end_date: true,
-          activated_at: true,
-          billing_cycle: true,
-          price: true,
-          grace_period_days: true,
-        },
-      });
-    } catch (err) {
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? (err as { code?: unknown }).code
-          : undefined;
-      if (code !== "P2022") {
-        throw err;
+      if (clinic?.id && prismaCore.tenants?.findUnique) {
+        coreTenant = (await prismaCore.tenants.findUnique({
+          where: { id: clinic.id },
+          include: CORE_TENANT_INCLUDE,
+        })) as unknown as CoreTenantWithMeta | null;
       }
+      if (!coreTenant && subscriptionOwnerAuthId && prismaCore.tenants?.findFirst) {
+        coreTenant = (await prismaCore.tenants.findFirst({
+          where: { owner: { auth_user_id: subscriptionOwnerAuthId } },
+          orderBy: { created_at: "asc" },
+          include: CORE_TENANT_INCLUDE,
+        })) as unknown as CoreTenantWithMeta | null;
+      }
+    } catch (err) {
       console.warn(
-        "[auth] Missing columns in DB (P2022) when loading tenant subscription — falling back to null subscription.",
+        "[auth] Failed to load clinic_core tenant/subscription state:",
+        err,
       );
-      ownerSubscription = null;
+      coreTenant = null;
     }
   }
 
-  // Branch resolution:
-  // - Platform app_owner: no clinic/branch context.
-  // - Doctors with assignments: not locked; branch comes from the assignment-
-  //   validated active branch resolved above (switchable via the top bar).
-  // - Other branch-locked roles (staff/pharmacist/receptionist) and legacy
-  //   doctors without assignments are pinned to profiles.branch_id.
-  // - Owners/admins keep the cookie-driven switcher behavior.
+  const ownerSubscription = coreTenant?.subscription ?? null;
+  const resolvedSubscriptionPlan = ownerSubscription?.plan
+    ? planToLegacyTier(ownerSubscription.plan)
+    : "free";
+
   const branchLocked =
     !isPlatformAppOwner &&
     !doctorHasAssignments &&
@@ -414,10 +634,8 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
       branchId = cookieStore.get("active_branch_id")?.value ?? null;
     }
 
-    // Validate the resolved branch against the clinic; drop stale/foreign values
-    // (e.g. a cookie from another clinic or a branch deleted/unlinked after assignment).
     if (branchId && clinic?.id) {
-      const link = await prisma.clinic_branches.findFirst({
+      const link = await db.clinic_branches.findFirst({
         where: { branch_id: branchId, clinic_id: clinic.id },
         select: { branches: { select: { name: true } } },
       });
@@ -431,30 +649,57 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     }
   }
 
+  const accessClinicInput = clinic
+    ? {
+        status:
+          coreTenant?.status === "pending_approval" ||
+          coreTenant?.status === "provisioning" ||
+          coreTenant?.status === "rejected" ||
+          coreTenant?.status === "suspended" ||
+          coreTenant?.status === "archived"
+            ? String(coreTenant.status)
+            : clinic.status,
+        request_ref: coreTenant?.registration?.request_ref ?? null,
+        rejection_reason: coreTenant?.registration?.rejection_reason ?? null,
+        activated_at: clinic.activated_at ?? coreTenant?.activated_at ?? null,
+      }
+    : coreTenant &&
+        (coreTenant.status === "pending_approval" ||
+          coreTenant.status === "provisioning" ||
+          coreTenant.status === "rejected" ||
+          coreTenant.status === "suspended" ||
+          coreTenant.status === "archived")
+      ? {
+          status: String(coreTenant.status),
+          request_ref: coreTenant.registration?.request_ref ?? null,
+          rejection_reason: coreTenant.registration?.rejection_reason ?? null,
+          activated_at: coreTenant.activated_at ?? null,
+        }
+      : null;
+
   const access = evaluateTenantAccess({
     role: effectiveRole,
     profileStatus: profile.status,
-    clinic: clinic
-      ? {
-          status: clinic.status,
-          request_ref: clinic.request_ref,
-          rejection_reason: clinic.rejection_reason,
-          activated_at: clinic.activated_at,
-        }
-      : null,
+    clinic: accessClinicInput,
     subscription: ownerSubscription
       ? {
-          status: ownerSubscription.status,
-          payment_status: ownerSubscription.payment_status,
+          status: String(ownerSubscription.status),
+          payment_status: String(ownerSubscription.payment_status),
           start_date: ownerSubscription.start_date,
           end_date: ownerSubscription.end_date,
           activated_at: ownerSubscription.activated_at,
-          billing_cycle: ownerSubscription.billing_cycle,
+          billing_cycle: String(ownerSubscription.billing_cycle),
           price: Number(ownerSubscription.price),
           grace_period_days: ownerSubscription.grace_period_days,
         }
       : null,
   });
+
+  const finalSchemaName =
+    loadedSchemaName ??
+    coreTenant?.registration?.schema_name ??
+    coreTenant?.schema_name ??
+    null;
 
   return {
     userId,
@@ -474,20 +719,25 @@ export const getTenantInfo = reactCache(async (): Promise<TenantInfo | null> => 
     clinicSpecialtyId: isPlatformAppOwner ? null : (clinic?.specialty_id ?? null),
     clinicSpecialtyName: isPlatformAppOwner
       ? null
-      : (clinic?.specialty?.name ?? null),
+      : (clinicSpecialty?.name ?? null),
     clinicSpecialtyNameAr: isPlatformAppOwner
       ? null
-      : (clinic?.specialty?.name_ar ?? null),
+      : (clinicSpecialty?.name_ar ?? null),
     clinicDiagramKey: isPlatformAppOwner
       ? null
-      : (clinic?.specialty?.diagram_key ?? null),
-    subscriptionPlan: isPlatformAppOwner
-      ? "free"
-      : (clinic?.subscription_plan ?? "free"),
+      : (clinicSpecialty?.diagram_key ?? null),
+    subscriptionPlan: isPlatformAppOwner ? "free" : resolvedSubscriptionPlan,
     branchId,
     branchName,
     branchLocked,
     auth_user_id: userId,
+    schemaName: isPlatformAppOwner ? null : finalSchemaName,
+    coreTenantId: isPlatformAppOwner ? null : (coreTenant?.id ?? null),
+    isLegacyPublicTenant: isPlatformAppOwner
+      ? false
+      : finalSchemaName
+        ? false
+        : isLegacyPublicTenant,
     access,
   };
 });
@@ -527,15 +777,25 @@ export async function requireTenantInfo() {
 }
 
 /**
+ * Resolve the authenticated tenant context together with its isolated Prisma 7
+ * client (`getTenantPrisma(tenant.schemaName)` or safe legacy `public` fallback).
+ */
+export async function requireTenantDb(): Promise<{
+  tenant: TenantInfo & { clinicId: string };
+  db: TenantDbClient;
+}> {
+  const tenant = await requireTenantInfo();
+  if (!tenant.schemaName && tenant.isLegacyPublicTenant === false) {
+    throw new Error("Forbidden: Tenant schema is not provisioned yet.");
+  }
+  return {
+    tenant,
+    db: getTenantDb(tenant.schemaName),
+  };
+}
+
+/**
  * Resolve tenant context for a dashboard layout without throwing.
- *
- * Returns a discriminated result so every role layout can branch consistently:
- * - `unauthenticated`: no session/profile — redirect to sign-in.
- * - `blocked`: account/clinic/payment/expiration gate failed — render lockout notice.
- * - `app-owner`: platform operator with no tenant clinic — redirect to /app-owner.
- * - `no-clinic`: authenticated but the profile isn't linked to any clinic —
- *   render a friendly notice instead of crashing.
- * - `ok`: full tenant context is available (`clinicId` is guaranteed non-null).
  */
 export async function resolveDashboardTenant(): Promise<
   | { status: "unauthenticated" }

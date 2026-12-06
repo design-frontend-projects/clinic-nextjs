@@ -7,6 +7,12 @@ const CLINIC_2 = "33333333-3333-4333-8333-333333333333";
 const BRANCH_1 = "44444444-4444-4444-8444-444444444444";
 const BRANCH_2 = "55555555-5555-4555-8555-555555555555";
 
+const prismaCoreMock = vi.hoisted(() => ({
+  tenant_subscriptions: {
+    findFirst: vi.fn(),
+  },
+}));
+
 const prismaMock = vi.hoisted(() => {
   const tx = {
     clinics: {
@@ -39,9 +45,6 @@ const prismaMock = vi.hoisted(() => {
       findUnique: vi.fn(),
       findMany: vi.fn(),
     },
-    tenant_subscriptions: {
-      findUnique: vi.fn(),
-    },
     branches: {
       ...tx.branches,
       findFirst: vi.fn(),
@@ -63,6 +66,7 @@ const prismaMock = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/db/core-prisma", () => ({ prismaCore: prismaCoreMock }));
 vi.mock("@/lib/auth", () => ({ requireTenantInfo: vi.fn() }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -105,7 +109,7 @@ beforeEach(() => {
 
   prismaMock.clinics.findUnique.mockResolvedValue({ auth_user_id: OWNER_ID });
   prismaMock.clinics.findFirst.mockResolvedValue(null);
-  prismaMock.tenant_subscriptions.findUnique.mockResolvedValue(null);
+  prismaCoreMock.tenant_subscriptions.findFirst.mockResolvedValue(null);
   prismaMock.clinics.findMany.mockResolvedValue([
     { id: CLINIC_1 },
     { id: CLINIC_2 },
@@ -254,15 +258,13 @@ describe("createClinic", () => {
     });
   });
 
-  it("inherits owner subscription tier and active status for secondary clinics", async () => {
+  it("inherits owner active status from clinic_core subscription for secondary clinics", async () => {
     prismaMock.branches.findMany.mockResolvedValue([{ id: BRANCH_1 }]);
     prismaMock.clinics.findFirst.mockResolvedValueOnce({
-      status: "active",
-      subscription_plan: "pro",
+      status: "trial",
     });
-    prismaMock.tenant_subscriptions.findUnique.mockResolvedValueOnce({
+    prismaCoreMock.tenant_subscriptions.findFirst.mockResolvedValueOnce({
       status: "active",
-      plan: { name: "Enterprise", price: 199 },
     });
     prismaMock._tx.clinics.create.mockResolvedValue({
       id: CLINIC_2,
@@ -278,14 +280,15 @@ describe("createClinic", () => {
       branch_ids: [BRANCH_1],
     });
 
-    expect(prismaMock.tenant_subscriptions.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { tenant_id: OWNER_ID } }),
+    expect(prismaCoreMock.tenant_subscriptions.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { tenant: { owner: { auth_user_id: OWNER_ID } } },
+      }),
     );
     expect(prismaMock._tx.clinics.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           auth_user_id: OWNER_ID,
-          subscription_plan: "enterprise",
           status: "active",
         }),
       }),

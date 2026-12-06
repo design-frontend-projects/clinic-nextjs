@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireTenantInfo } from "@/lib/auth";
+import { getTenantDbBase } from "@/lib/db/tenant-context";
 import { COLLECTION_BY_NAME } from "@/lib/offline/collection-registry";
 import { pullChangesForClinic } from "@/lib/offline/sync-server/pull-push";
 import { formatSyncRouteError } from "@/lib/offline/sync-server/route-error";
@@ -54,11 +55,13 @@ export async function POST(request: NextRequest) {
     }
 
     const tenant = await requireTenantInfo();
+    const dbBase = getTenantDbBase(tenant.schemaName);
     const result = await pullChangesForClinic(
       spec,
       tenant.clinicId,
       parsed.data.checkpoint ?? null,
       parsed.data.batchSize,
+      dbBase,
     );
 
     return NextResponse.json(result, {

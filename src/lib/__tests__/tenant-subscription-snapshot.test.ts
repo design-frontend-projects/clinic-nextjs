@@ -1,40 +1,34 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  fetchTenantAccountSnapshot,
-  resolveTenantOwnerAuthId,
+  fetchCoreTenantAccountSnapshot,
+  resolveCoreTenant,
 } from "@/lib/tenant-subscription-snapshot";
 
 const AUTH_ID = "11111111-1111-4111-8111-111111111111";
 const PROFILE_ID = "22222222-2222-4222-8222-222222222222";
-const CLINIC_ID = "33333333-3333-4333-8333-333333333333";
+const TENANT_ID = "33333333-3333-4333-8333-333333333333";
 const PLAN_ID = "44444444-4444-4444-8444-444444444444";
 const SUB_ID = "55555555-5555-4555-8555-555555555555";
+const CORE_USER_ID = "66666666-6666-4666-8666-666666666666";
 
-describe("tenant-subscription-snapshot", () => {
-  it("queries profiles and tenant_subscriptions strictly by ownerAuthUserId and serializes Decimal/Date fields", async () => {
-    const db = {
-      profiles: {
-        findUnique: vi.fn().mockResolvedValueOnce({
-          id: PROFILE_ID,
-          auth_user_id: AUTH_ID,
-          tenant_id: CLINIC_ID,
-          clinic_id: CLINIC_ID,
-          branch_id: null,
-          full_name: "Dr. Owner",
-          email: "owner@clinic.com",
-          phone: "+201001234567",
-          specialty: null,
-          role: "owner",
-          is_owner: true,
-          status: "active",
-          is_profile_completed: true,
-          created_at: new Date("2026-06-01T10:00:00.000Z"),
-        }),
-      },
-      tenant_subscriptions: {
-        findUnique: vi.fn().mockResolvedValueOnce({
+function makeCoreTenantRow(withSub = true) {
+  return {
+    id: TENANT_ID,
+    owner_user_id: CORE_USER_ID,
+    status: "active",
+    owner: {
+      id: CORE_USER_ID,
+      auth_user_id: AUTH_ID,
+      email: "owner@clinic.com",
+      full_name: "Dr. Owner",
+      phone: "+201001234567",
+      status: "active",
+      created_at: new Date("2026-06-01T10:00:00.000Z"),
+    },
+    subscription: withSub
+      ? {
           id: SUB_ID,
-          tenant_id: AUTH_ID,
+          tenant_id: TENANT_ID,
           plan_id: PLAN_ID,
           plan: {
             id: PLAN_ID,
@@ -51,30 +45,64 @@ describe("tenant-subscription-snapshot", () => {
           status: "active",
           billing_cycle: "monthly",
           price: { valueOf: () => 99.5 },
-          discount: null,
+          discount_amount: { valueOf: () => 10 },
           currency: "USD",
-          payment_status: "paid",
+          payment_status: "succeeded",
           payment_reference: "TX-1",
           notes: null,
           created_at: new Date("2026-06-01T00:00:00.000Z"),
           updated_at: new Date("2026-06-01T00:00:00.000Z"),
+        }
+      : null,
+  };
+}
+
+describe("tenant-subscription-snapshot (clinic_core)", () => {
+  it("resolves clinic_core tenant by tenantId or owner auth_user_id and serializes Decimal/Date fields", async () => {
+    const coreDb = {
+      tenants: {
+        findUnique: vi.fn().mockResolvedValueOnce(makeCoreTenantRow(true)),
+        findFirst: vi.fn(),
+      },
+    };
+    const publicDb = {
+      profiles: {
+        findUnique: vi.fn().mockResolvedValueOnce({
+          id: PROFILE_ID,
+          auth_user_id: AUTH_ID,
+          tenant_id: TENANT_ID,
+          clinic_id: TENANT_ID,
+          branch_id: null,
+          full_name: "Dr. Owner",
+          email: "owner@clinic.com",
+          phone: "+201001234567",
+          specialty: null,
+          role: "owner",
+          is_owner: true,
+          status: "active",
+          is_profile_completed: true,
+          created_at: new Date("2026-06-01T10:00:00.000Z"),
         }),
       },
     };
 
-    const snapshot = await fetchTenantAccountSnapshot(db, AUTH_ID);
-
-    expect(db.profiles.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { auth_user_id: AUTH_ID } }),
+    const snapshot = await fetchCoreTenantAccountSnapshot(
+      coreDb,
+      publicDb,
+      TENANT_ID,
     );
-    expect(db.tenant_subscriptions.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { tenant_id: AUTH_ID } }),
+
+    expect(coreDb.tenants.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: TENANT_ID } }),
+    );
+    expect(publicDb.profiles.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { auth_user_id: AUTH_ID } }),
     );
     expect(snapshot.profile).toEqual({
       id: PROFILE_ID,
       auth_user_id: AUTH_ID,
-      tenant_id: CLINIC_ID,
-      clinic_id: CLINIC_ID,
+      tenant_id: TENANT_ID,
+      clinic_id: TENANT_ID,
       branch_id: null,
       full_name: "Dr. Owner",
       email: "owner@clinic.com",
@@ -88,7 +116,7 @@ describe("tenant-subscription-snapshot", () => {
     });
     expect(snapshot.subscription).toEqual({
       id: SUB_ID,
-      tenant_id: AUTH_ID,
+      tenant_id: TENANT_ID,
       plan_id: PLAN_ID,
       plan: {
         id: PLAN_ID,
@@ -105,9 +133,9 @@ describe("tenant-subscription-snapshot", () => {
       status: "active",
       billing_cycle: "monthly",
       price: 99.5,
-      discount: null,
+      discount: 10,
       currency: "USD",
-      payment_status: "paid",
+      payment_status: "succeeded",
       payment_reference: "TX-1",
       notes: null,
       created_at: "2026-06-01T00:00:00.000Z",
@@ -115,51 +143,63 @@ describe("tenant-subscription-snapshot", () => {
     });
   });
 
-  it("throws if the owner profile does not exist", async () => {
-    const db = {
-      profiles: { findUnique: vi.fn().mockResolvedValueOnce(null) },
-      tenant_subscriptions: { findUnique: vi.fn().mockResolvedValueOnce(null) },
+  it("falls back to clinic_core.users profile synthesis when no public.profiles row exists yet", async () => {
+    const coreDb = {
+      tenants: {
+        findUnique: vi.fn().mockResolvedValueOnce(null),
+        findFirst: vi.fn().mockResolvedValueOnce(makeCoreTenantRow(false)),
+      },
+    };
+    const publicDb = {
+      profiles: {
+        findUnique: vi.fn().mockResolvedValueOnce(null),
+      },
     };
 
-    await expect(fetchTenantAccountSnapshot(db, AUTH_ID)).rejects.toThrow(
-      /Owner profile not found/,
+    const snapshot = await fetchCoreTenantAccountSnapshot(
+      coreDb,
+      publicDb,
+      AUTH_ID,
     );
+
+    expect(snapshot.subscription).toBeNull();
+    expect(snapshot.profile).toMatchObject({
+      id: CORE_USER_ID,
+      auth_user_id: AUTH_ID,
+      tenant_id: TENANT_ID,
+      email: "owner@clinic.com",
+      role: "owner",
+      is_owner: true,
+    });
   });
 
-  it("resolves owner auth_user_id from either auth_user_id or legacy clinic.id", async () => {
-    const dbDirect = {
-      profiles: {
-        findUnique: vi.fn().mockResolvedValueOnce({
-          id: PROFILE_ID,
-          auth_user_id: AUTH_ID,
-          role: "owner",
-          is_owner: true,
-        }),
-      },
-      clinics: { findUnique: vi.fn() },
-    };
-
-    await expect(resolveTenantOwnerAuthId(dbDirect, AUTH_ID)).resolves.toEqual({
-      ownerAuthUserId: AUTH_ID,
-      ownerProfileId: PROFILE_ID,
-    });
-    expect(dbDirect.clinics.findUnique).not.toHaveBeenCalled();
-
-    const dbFallback = {
-      profiles: { findUnique: vi.fn().mockResolvedValueOnce(null) },
-      clinics: {
-        findUnique: vi.fn().mockResolvedValueOnce({
-          auth_user_id: AUTH_ID,
-          staff_profiles: [{ id: PROFILE_ID, auth_user_id: AUTH_ID }],
-        }),
+  it("throws if the tenant does not exist in clinic_core", async () => {
+    const coreDb = {
+      tenants: {
+        findUnique: vi.fn().mockResolvedValueOnce(null),
+        findFirst: vi.fn().mockResolvedValueOnce(null),
       },
     };
 
     await expect(
-      resolveTenantOwnerAuthId(dbFallback, CLINIC_ID),
-    ).resolves.toEqual({
+      fetchCoreTenantAccountSnapshot(coreDb, null, TENANT_ID),
+    ).rejects.toThrow(/Tenant not found in clinic_core/);
+  });
+
+  it("resolves tenantId and ownerAuthUserId from either tenant.id or owner auth_user_id", async () => {
+    const coreDb = {
+      tenants: {
+        findUnique: vi.fn().mockResolvedValueOnce(makeCoreTenantRow(false)),
+        findFirst: vi.fn(),
+      },
+    };
+
+    const resolved = await resolveCoreTenant(coreDb, TENANT_ID);
+    expect(resolved).toMatchObject({
+      tenantId: TENANT_ID,
+      ownerUserId: CORE_USER_ID,
       ownerAuthUserId: AUTH_ID,
-      ownerProfileId: PROFILE_ID,
     });
+    expect(coreDb.tenants.findFirst).not.toHaveBeenCalled();
   });
 });

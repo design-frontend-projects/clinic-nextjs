@@ -261,4 +261,59 @@ describe("pushChangesForClinic", () => {
     expect(upsert).toHaveBeenCalledTimes(2);
     expect(transaction).toHaveBeenCalledOnce();
   });
+
+  it("routes queries to custom dbBase tenant schema client when provided", async () => {
+    const customFindMany = vi.fn().mockResolvedValue([
+      {
+        id: "p-tenant-1",
+        clinic_id: "c-iso",
+        updated_at: new Date("2026-02-01T00:00:00.000Z"),
+        deleted_at: null,
+      },
+    ]);
+    const customUpsert = vi.fn().mockResolvedValue({});
+    const customTransaction = vi.fn(async (ops: Promise<unknown>[]) =>
+      Promise.all(ops),
+    );
+    const customDbBase = {
+      patients: { findMany: customFindMany, upsert: customUpsert },
+      appointments: { findMany: customFindMany, upsert: customUpsert },
+      $transaction: customTransaction,
+    };
+
+    const pulled = await pullChangesForClinic(
+      patients,
+      "c-iso",
+      null,
+      50,
+      customDbBase as never,
+    );
+    expect(pulled.documents).toHaveLength(1);
+    expect(customFindMany).toHaveBeenCalledOnce();
+    expect(findMany).not.toHaveBeenCalled();
+
+    customFindMany.mockResolvedValueOnce([]);
+    const conflicts = await pushChangesForClinic(
+      patients,
+      "c-iso",
+      "b-iso",
+      [
+        {
+          newDocumentState: {
+            id: "p-tenant-2",
+            clinic_id: "EVIL",
+            updated_at: "2026-02-02T00:00:00.000Z",
+            first_name: "Lina",
+            _deleted: false,
+          },
+          assumedMasterState: null,
+        },
+      ],
+      customDbBase as never,
+    );
+    expect(conflicts).toEqual([]);
+    expect(customTransaction).toHaveBeenCalledOnce();
+    expect(customUpsert).toHaveBeenCalledOnce();
+    expect(upsert).not.toHaveBeenCalled();
+  });
 });

@@ -62,6 +62,11 @@ export const approveRegistrationSchema = z.object({
   billingCycle: z
     .enum(["monthly", "quarterly", "semi_annual", "annual", "lifetime"])
     .optional(),
+  price: z.number().min(0).optional(),
+  discount: z.number().min(0).optional().nullable(),
+  currency: z.string().trim().min(1).max(8).optional(),
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional().nullable(),
   startAsTrial: z.boolean().optional(),
   paymentStatus: z.enum(["pending", "succeeded"]).optional(),
   paymentReference: z.string().trim().max(255).optional().nullable(),
@@ -72,6 +77,37 @@ export const approveRegistrationSchema = z.object({
 export type ApproveRegistrationInput = z.infer<
   typeof approveRegistrationSchema
 >;
+
+export const createDirectTenantSchema = z.object({
+  authUserId: z.string().uuid(),
+  ownerEmail: z.string().trim().email(),
+  ownerName: z.string().trim().min(2).max(160),
+  ownerPhone: z.string().trim().max(40).optional().nullable(),
+  clinicName: z.string().trim().min(2).max(160),
+  registrationNumber: z.string().trim().max(80).optional().nullable(),
+  clinicEmail: z.string().trim().email().optional().nullable(),
+  clinicPhone: z.string().trim().max(40).optional().nullable(),
+  specialtyId: z.string().uuid().optional().nullable(),
+  planId: z.string().uuid(),
+  branchName: z.string().trim().max(160).optional().nullable(),
+  branchAddress: z.string().trim().max(500).optional().nullable(),
+  branchPhone: z.string().trim().max(40).optional().nullable(),
+  specialtyIds: z.array(z.string().uuid()).default([]),
+  actorUserId: z.string().uuid().optional().nullable(),
+  actorEmail: z.string().trim().email().optional().nullable(),
+});
+
+export type CreateDirectTenantInput = z.infer<typeof createDirectTenantSchema>;
+
+export interface CreateDirectTenantResult {
+  readonly tenantId: string;
+  readonly tenantCode: string;
+  readonly requestRef: string;
+  readonly schemaName: string;
+  readonly subscriptionId: string;
+  readonly jobId: string;
+  readonly coreUserId: string;
+}
 
 export interface SubmitTenantRegistrationResult {
   readonly tenantId: string;
@@ -510,6 +546,14 @@ export async function rejectTenantRegistration(
       },
     });
 
+    await tx.tenant_subscriptions.updateMany({
+      where: { tenant_id: tenant.id },
+      data: {
+        status: "cancelled",
+        updated_by: input.actorUserId ?? null,
+      },
+    });
+
     if (tenant.registration) {
       await tx.tenant_registrations.update({
         where: { id: tenant.registration.id },
@@ -588,6 +632,7 @@ export async function approveTenantRegistration(
 
     const canApprove =
       tenant.status === "pending_approval" ||
+      tenant.status === "rejected" ||
       (tenant.status === "provisioning" && tenant.approval_status === "pending");
     if (!canApprove) {
       throw new Error(
@@ -613,10 +658,11 @@ export async function approveTenantRegistration(
       throw new Error(`Selected subscription plan ${effectivePlanId} is not active.`);
     }
 
+    const clinicName = tenant.registration?.clinic_name || tenant.tenant_name;
     let schemaName = tenant.schema_name;
     if (!schemaName) {
       const schemaRows = await tx.$queryRaw<Array<{ schema_name: string }>>`
-        SELECT clinic_core.generate_tenant_schema_name(${tenant.slug}, ${tenant.tenant_code}) AS schema_name
+        SELECT clinic_core.generate_tenant_schema_name(${tenant.tenant_name}, ${clinicName}, ${tenant.tenant_code}) AS schema_name
       `;
       schemaName = assertValidTenantSchemaName(schemaRows[0]?.schema_name);
     } else {
@@ -626,13 +672,38 @@ export async function approveTenantRegistration(
     const now = new Date();
     const billingCycle = input.billingCycle ?? plan.billing_period;
     const isTrial = Boolean(input.startAsTrial && plan.trial_days > 0);
-    const { startDate, endDate } = subscriptionWindow(billingCycle, now);
+    const effectiveStartDate = input.startDate ?? now;
+    if (Number.isNaN(effectiveStartDate.getTime())) {
+      throw new Error("Invalid subscription start date.");
+    }
+    const { endDate: computedEndDate } = subscriptionWindow(
+      billingCycle,
+      effectiveStartDate,
+    );
+    const resolvedEndDate =
+      billingCycle === "lifetime"
+        ? null
+        : input.endDate !== undefined
+          ? input.endDate
+          : computedEndDate;
+    if (
+      resolvedEndDate &&
+      resolvedEndDate.getTime() < effectiveStartDate.getTime()
+    ) {
+      throw new Error("End date must be on or after the start date.");
+    }
+
     const trialEndsAt = isTrial
-      ? new Date(now.getTime() + plan.trial_days * 24 * 60 * 60 * 1000)
+      ? new Date(
+          effectiveStartDate.getTime() + plan.trial_days * 24 * 60 * 60 * 1000,
+        )
       : null;
+    const finalEndDate = isTrial ? (input.endDate ?? trialEndsAt) : resolvedEndDate;
     const subStatus = isTrial ? "trial" : "active";
     const gracePeriodDays = input.gracePeriodDays ?? plan.default_grace_days;
     const paymentStatus = input.paymentStatus ?? (isTrial ? "pending" : "succeeded");
+    const effectivePrice = input.price !== undefined ? input.price : plan.price;
+    const effectiveCurrency = input.currency ?? plan.currency;
 
     await tx.tenants.update({
       where: { id: tenant.id },
@@ -650,6 +721,7 @@ export async function approveTenantRegistration(
       await tx.tenant_registrations.update({
         where: { id: tenant.registration.id },
         data: {
+          schema_name: schemaName,
           requested_plan_id: plan.id,
           reviewed_by: input.actorUserId ?? null,
           reviewed_at: now,
@@ -664,14 +736,15 @@ export async function approveTenantRegistration(
         plan_id: plan.id,
         status: subStatus,
         billing_cycle: billingCycle,
-        start_date: startDate,
-        end_date: isTrial ? trialEndsAt : endDate,
+        start_date: effectiveStartDate,
+        end_date: finalEndDate,
         trial_ends_at: trialEndsAt,
-        renewal_date: isTrial ? trialEndsAt : endDate,
+        renewal_date: finalEndDate,
         activated_at: now,
         grace_period_days: gracePeriodDays,
-        price: plan.price,
-        currency: plan.currency,
+        price: effectivePrice,
+        discount_amount: input.discount ?? null,
+        currency: effectiveCurrency,
         payment_status: paymentStatus,
         payment_reference: input.paymentReference ?? null,
         notes: input.notes ?? null,
@@ -682,14 +755,15 @@ export async function approveTenantRegistration(
         plan_id: plan.id,
         status: subStatus,
         billing_cycle: billingCycle,
-        start_date: startDate,
-        end_date: isTrial ? trialEndsAt : endDate,
+        start_date: effectiveStartDate,
+        end_date: finalEndDate,
         trial_ends_at: trialEndsAt,
-        renewal_date: isTrial ? trialEndsAt : endDate,
+        renewal_date: finalEndDate,
         activated_at: now,
         grace_period_days: gracePeriodDays,
-        price: plan.price,
-        currency: plan.currency,
+        price: effectivePrice,
+        discount_amount: input.discount ?? null,
+        currency: effectiveCurrency,
         payment_status: paymentStatus,
         payment_reference: input.paymentReference ?? null,
         notes: input.notes ?? null,
@@ -697,6 +771,29 @@ export async function approveTenantRegistration(
       },
       select: { id: true },
     });
+
+    if (paymentStatus === "succeeded") {
+      const paidAmount = Math.max(
+        0,
+        Number(effectivePrice) - Number(input.discount ?? 0),
+      );
+      if (paidAmount > 0 && tx.billing_payments) {
+        await tx.billing_payments.create({
+          data: {
+            tenant_id: tenant.id,
+            subscription_id: subscription.id,
+            amount: paidAmount,
+            currency: effectiveCurrency,
+            status: "succeeded",
+            transaction_ref: input.paymentReference ?? null,
+            paid_at: now,
+            reconciled_at: now,
+            reconciled_by: input.actorUserId ?? null,
+            notes: input.notes ?? null,
+          },
+        });
+      }
+    }
 
     await tx.tenant_subscription_history.create({
       data: {
@@ -789,6 +886,248 @@ export async function approveTenantRegistration(
       subscriptionId: subscription.id,
       jobId: job.id,
       deduplicatedJob: job.deduplicated,
+    };
+  });
+}
+
+/**
+ * Direct tenant creation by the platform owner (`/app-owner/tenants/new`):
+ * creates the core user, approved tenant, registration (with generated
+ * schema_name), active subscription, and queued initial_provision job inside
+ * `clinic_core`.
+ */
+export async function createDirectTenantInCore(
+  rawInput: CreateDirectTenantInput,
+): Promise<CreateDirectTenantResult> {
+  const input = createDirectTenantSchema.parse(rawInput);
+  const normalizedEmail = input.ownerEmail.toLowerCase();
+
+  const plan = await prismaCore.subscription_plans.findFirst({
+    where: {
+      id: input.planId,
+      status: "active",
+      deleted_at: null,
+    },
+  });
+  if (!plan) {
+    throw new Error("Selected plan is not available.");
+  }
+
+  return prismaCore.$transaction(async (tx) => {
+    const now = new Date();
+    const coreUser = await tx.users.upsert({
+      where: { auth_user_id: input.authUserId },
+      update: {
+        email: normalizedEmail,
+        full_name: input.ownerName,
+        phone: input.ownerPhone ?? undefined,
+        status: "active",
+      },
+      create: {
+        auth_user_id: input.authUserId,
+        email: normalizedEmail,
+        full_name: input.ownerName,
+        phone: input.ownerPhone ?? null,
+        status: "active",
+      },
+      select: { id: true },
+    });
+
+    const codeRows = await tx.$queryRaw<Array<{ code: string }>>`
+      SELECT clinic_core.next_tenant_code() AS code
+    `;
+    const refRows = await tx.$queryRaw<Array<{ nextval: bigint | number }>>`
+      SELECT nextval('clinic_core.tenant_request_ref_seq') AS nextval
+    `;
+    const tenantCode = codeRows[0]?.code;
+    const seqValue = refRows[0]?.nextval;
+    if (!tenantCode || seqValue === undefined || seqValue === null) {
+      throw new Error("Failed to allocate tenant code or request reference.");
+    }
+    const requestRef = formatRequestRef(seqValue, now.getUTCFullYear());
+
+    const baseSlug = normalizeTenantBaseSlug(input.clinicName);
+    const existingSlug = await tx.tenants.findFirst({
+      where: { slug: baseSlug },
+      select: { id: true },
+    });
+    const codeSuffix = tenantCode.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const slug = existingSlug
+      ? `${baseSlug.slice(0, 63 - codeSuffix.length - 1)}_${codeSuffix}`
+      : baseSlug;
+
+    const schemaRows = await tx.$queryRaw<Array<{ schema_name: string }>>`
+      SELECT clinic_core.generate_tenant_schema_name(${input.clinicName}, ${input.clinicName}, ${tenantCode}) AS schema_name
+    `;
+    const schemaName = assertValidTenantSchemaName(schemaRows[0]?.schema_name);
+
+    const businessInfo: Record<string, unknown> = {
+      initial_branch: {
+        name: input.branchName?.trim() || "Main Branch",
+        address: input.branchAddress?.trim() || null,
+        phone: input.branchPhone?.trim() || null,
+      },
+      ...(input.specialtyIds.length > 0
+        ? { doctor_specialty_ids: input.specialtyIds }
+        : {}),
+    };
+
+    const tenant = await tx.tenants.create({
+      data: {
+        tenant_code: tenantCode,
+        slug,
+        tenant_name: input.clinicName,
+        owner_user_id: coreUser.id,
+        schema_name: schemaName,
+        status: "provisioning",
+        approval_status: "approved",
+        provisioning_status: "queued",
+        subscription_status: "active",
+        approved_at: now,
+        contact_email: input.clinicEmail || normalizedEmail,
+        contact_phone: input.clinicPhone || input.ownerPhone || null,
+        address: input.branchAddress || null,
+        business_info: businessInfo as Prisma.InputJsonValue,
+        created_by: input.actorUserId ?? coreUser.id,
+      },
+      select: { id: true, tenant_code: true },
+    });
+
+    await tx.tenant_registrations.create({
+      data: {
+        tenant_id: tenant.id,
+        request_ref: requestRef,
+        schema_name: schemaName,
+        requested_plan_id: plan.id,
+        specialty_id: input.specialtyId ?? null,
+        applicant_name: input.ownerName,
+        applicant_email: normalizedEmail,
+        applicant_phone: input.ownerPhone ?? null,
+        clinic_name: input.clinicName,
+        registration_number: input.registrationNumber ?? null,
+        address: input.branchAddress ?? null,
+        business_info: businessInfo as Prisma.InputJsonValue,
+        reviewed_by: input.actorUserId ?? null,
+        reviewed_at: now,
+      },
+    });
+
+    await tx.tenant_memberships.create({
+      data: {
+        user_id: coreUser.id,
+        tenant_id: tenant.id,
+        role: "owner",
+        is_primary_owner: true,
+        status: "active",
+      },
+    });
+
+    const { startDate, endDate } = subscriptionWindow(plan.billing_period, now);
+    const subscription = await tx.tenant_subscriptions.create({
+      data: {
+        tenant_id: tenant.id,
+        plan_id: plan.id,
+        status: "active",
+        billing_cycle: plan.billing_period,
+        start_date: startDate,
+        end_date: endDate,
+        renewal_date: endDate,
+        activated_at: now,
+        grace_period_days: plan.default_grace_days ?? 7,
+        price: plan.price,
+        currency: plan.currency,
+        payment_status: "succeeded",
+        created_by: input.actorUserId ?? null,
+      },
+      select: { id: true },
+    });
+
+    if (Number(plan.price) > 0 && tx.billing_payments) {
+      await tx.billing_payments.create({
+        data: {
+          tenant_id: tenant.id,
+          subscription_id: subscription.id,
+          amount: Number(plan.price),
+          currency: plan.currency,
+          status: "succeeded",
+          paid_at: now,
+          reconciled_at: now,
+          reconciled_by: input.actorUserId ?? null,
+        },
+      });
+    }
+
+    await tx.tenant_subscription_history.create({
+      data: {
+        tenant_subscription_id: subscription.id,
+        action: "CREATED",
+        new_data: {
+          plan_id: plan.id,
+          status: "active",
+          billing_cycle: plan.billing_period,
+          payment_status: "succeeded",
+        },
+        changed_by: input.actorUserId ?? null,
+      },
+    });
+
+    const targetVersion = getLatestTenantMigrationVersion();
+    const job = await tx.provisioning_jobs.create({
+      data: {
+        tenant_id: tenant.id,
+        schema_name: schemaName,
+        job_type: "initial_provision",
+        status: "queued",
+        target_migration_version: targetVersion,
+        max_attempts: 3,
+        created_by: input.actorUserId ?? null,
+      },
+      select: { id: true },
+    });
+
+    await tx.tenant_onboarding_history.create({
+      data: {
+        tenant_id: tenant.id,
+        event_type: "TENANT_CREATED",
+        from_status: null,
+        to_status: "provisioning",
+        actor_user_id: input.actorUserId ?? null,
+        notes: `Created directly by platform admin on plan ${plan.name}; queued schema ${schemaName}`,
+        metadata: {
+          schema_name: schemaName,
+          plan_id: plan.id,
+          subscription_id: subscription.id,
+          job_id: job.id,
+        },
+      },
+    });
+
+    await tx.platform_audit_logs.create({
+      data: {
+        tenant_id: tenant.id,
+        actor_user_id: input.actorUserId ?? null,
+        actor_email: input.actorEmail ?? null,
+        action: "TENANT_CREATED",
+        entity_type: "tenants",
+        entity_id: tenant.id,
+        new_values: {
+          name: input.clinicName,
+          schema_name: schemaName,
+          plan_id: plan.id,
+          owner_email: normalizedEmail,
+          job_id: job.id,
+        },
+      },
+    });
+
+    return {
+      tenantId: tenant.id,
+      tenantCode: tenant.tenant_code,
+      requestRef,
+      schemaName,
+      subscriptionId: subscription.id,
+      jobId: job.id,
+      coreUserId: coreUser.id,
     };
   });
 }

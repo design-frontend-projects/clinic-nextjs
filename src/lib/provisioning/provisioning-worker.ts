@@ -749,6 +749,81 @@ export async function executeProvisioningJob(
 }
 
 /**
+ * Atomically claim a specific queued provisioning job by ID using
+ * PostgreSQL `FOR UPDATE SKIP LOCKED`.
+ */
+export async function claimProvisioningJobById(
+  client: PoolClient,
+  jobId: string,
+  workerId: string,
+): Promise<ClaimedProvisioningJob | null> {
+  const safeJobId = assertUuid(jobId, "jobId");
+  const res = await client.query<ClaimedProvisioningJob>(
+    `WITH target_job AS (
+       SELECT "id"
+         FROM clinic_core."provisioning_jobs"
+        WHERE "id" = $1::uuid
+          AND "status" = 'queued'::clinic_core."ProvisioningJobStatus"
+          AND "attempt_count" < "max_attempts"
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+     )
+     UPDATE clinic_core."provisioning_jobs" pj
+        SET "status" = 'running'::clinic_core."ProvisioningJobStatus",
+            "locked_by" = $2,
+            "locked_at" = CURRENT_TIMESTAMP,
+            "started_at" = COALESCE(pj."started_at", CURRENT_TIMESTAMP),
+            "attempt_count" = pj."attempt_count" + 1
+       FROM target_job
+      WHERE pj."id" = target_job."id"
+      RETURNING pj."id", pj."tenant_id", pj."schema_name", pj."job_type",
+                pj."status"::text AS status, pj."target_migration_version",
+                pj."attempt_count", pj."max_attempts", pj."current_step",
+                pj."locked_by"`,
+    [safeJobId, workerId],
+  );
+
+  const job = res.rows[0] ?? null;
+  if (!job) {
+    return null;
+  }
+
+  if (isInitialProvisionJob(job.job_type)) {
+    await client.query(
+      `UPDATE clinic_core."tenants"
+          SET "provisioning_status" = 'running'::clinic_core."TenantProvisioningStatus"
+        WHERE "id" = $1::uuid`,
+      [job.tenant_id],
+    );
+  }
+
+  return job;
+}
+
+/**
+ * Claim and execute a specific queued provisioning job on `DIRECT_URL`
+ * immediately after approval, creation, or retry.
+ */
+export async function processProvisioningJobById(
+  jobId: string,
+  options: { readonly workerId?: string } = {},
+): Promise<ProcessJobResult> {
+  const workerId = options.workerId ?? `worker-${process.pid}-${randomUUID().slice(0, 8)}`;
+  const pool = getDirectAdminPool();
+  const client = await pool.connect();
+
+  try {
+    const job = await claimProvisioningJobById(client, jobId, workerId);
+    if (!job) {
+      return { claimed: false };
+    }
+    return await executeProvisioningJob(client, job);
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * Claim and process at most one provisioning job on `DIRECT_URL`.
  */
 export async function processNextProvisioningJob(

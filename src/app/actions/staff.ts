@@ -1,8 +1,12 @@
 "use server";
 
-import { getSupabaseSession, requireTenantInfo } from "@/lib/auth";
+import { getTenantInfo, requireTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
+import {
+  getTenantDb,
+  syncCoreTenantMembership,
+  type TenantDbClient,
+} from "@/lib/db/tenant-context";
 import { createUserAccount, rollbackAuthUser } from "@/lib/invitations";
 import { findClinicDuplicate, duplicateMessage } from "@/lib/user-creation";
 import {
@@ -87,27 +91,24 @@ function revalidateStaffRoutes(): void {
 
 export async function inviteStaffMember(data: StaffInviteFormData) {
   try {
-    const session = await getSupabaseSession();
-    if (!session?.user?.id) return { error: "Unauthorized" };
+    const tenant = await getTenantInfo();
+    if (!tenant) return { error: "Unauthorized" };
 
     const parsed = staffInviteSchema.safeParse(data);
     if (!parsed.success) return { error: parsed.error.issues[0]?.message || "Invalid data" };
 
-    // Get current user's clinic to assign the staff member to
-    const doctorProfile = await prisma.profiles.findUnique({
-      where: { auth_user_id: session.user.id },
-      select: { tenant_id: true },
-    });
-
-    const tenantId = doctorProfile?.tenant_id;
+    const tenantId = tenant.clinicId;
     if (!tenantId) {
       return { error: "You must complete onboarding and have a clinic first." };
     }
+
+    const db = getTenantDb(tenant.schemaName);
 
     // Block duplicates within the clinic (by email).
     const duplicate = await findClinicDuplicate({
       clinicId: tenantId,
       email: parsed.data.email,
+      db,
     });
     if (duplicate) {
       return { error: duplicateMessage(duplicate) };
@@ -131,8 +132,9 @@ export async function inviteStaffMember(data: StaffInviteFormData) {
     }
 
     // 2. Upsert profile mapped to the tenant (trigger pre-creates the row)
+    let createdProfileId: string;
     try {
-      await prisma.profiles.upsert({
+      const profile = await db.profiles.upsert({
         where: { auth_user_id: account.user.id },
         update: {
           tenant_id: tenantId,
@@ -156,12 +158,25 @@ export async function inviteStaffMember(data: StaffInviteFormData) {
           is_profile_completed: false,
         },
       });
+      createdProfileId = profile.id;
     } catch (profileError) {
       // Orphan prevention: delete the auth user if profile creation fails
       console.error("Profile creation failed, rolling back auth user:", profileError);
       await rollbackAuthUser(account.user.id);
       return { error: "Failed to create staff profile. Rolled back." };
     }
+
+    await syncCoreTenantMembership({
+      authUserId: account.user.id,
+      email: parsed.data.email,
+      fullName: parsed.data.full_name,
+      coreTenantId: tenant.coreTenantId,
+      tenantProfileId: createdProfileId,
+      role: "staff",
+      status: "active",
+    }).catch((err) => {
+      console.error("[staff] syncCoreTenantMembership failed:", err);
+    });
 
     revalidatePath("/admin/staff");
     return { success: true, tempPassword: account.tempPassword };
@@ -177,12 +192,13 @@ export async function inviteStaffMember(data: StaffInviteFormData) {
  * the check-in page.
  */
 async function fetchStaffQueue(
+  db: TenantDbClient,
   scope: AppointmentScope,
   take: number,
 ): Promise<StaffQueueItem[]> {
   const { start, end } = todayRange();
 
-  const rows = await prisma.appointments.findMany({
+  const rows = await db.appointments.findMany({
     where: {
       ...scopedWhere(scope),
       appointment_date: { gte: start, lt: end },
@@ -217,13 +233,15 @@ async function fetchStaffQueue(
 /** Full check-in queue for the staff check-in page (branch-scoped, today). */
 export async function getStaffQueue(): Promise<StaffQueueItem[]> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.read");
-  return fetchStaffQueue(tenant, 200);
+  return fetchStaffQueue(db, tenant, 200);
 }
 
 /** Aggregated, branch-scoped stats for the staff dashboard. */
 export async function getStaffDashboardStats(): Promise<StaffDashboardStats> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.read");
 
   const scope = scopedWhere(tenant);
@@ -242,17 +260,17 @@ export async function getStaffDashboardStats(): Promise<StaffDashboardStats> {
     statusGroups,
     queue,
   ] = await Promise.all([
-    prisma.appointments.count({ where: todayAppointmentWhere }),
-    prisma.appointments.count({
+    db.appointments.count({ where: todayAppointmentWhere }),
+    db.appointments.count({
       where: { ...todayAppointmentWhere, status: "completed" },
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: { ...todayAppointmentWhere, status: "checked_in" },
     }),
-    prisma.patients.count({
+    db.patients.count({
       where: { ...scope, created_at: { gte: start, lt: end } },
     }),
-    prisma.payments.aggregate({
+    db.payments.aggregate({
       _sum: { amount: true },
       where: {
         clinic_id: tenant.clinicId,
@@ -263,12 +281,12 @@ export async function getStaffDashboardStats(): Promise<StaffDashboardStats> {
           : {}),
       },
     }),
-    prisma.appointments.groupBy({
+    db.appointments.groupBy({
       by: ["status"],
       where: todayAppointmentWhere,
       _count: { _all: true },
     }),
-    fetchStaffQueue(tenant, 10),
+    fetchStaffQueue(db, tenant, 10),
   ]);
 
   const countByStatus = new Map(
@@ -326,6 +344,7 @@ export async function getStaffAppointments(filters?: {
   date?: string;
 }): Promise<StaffAppointmentRow[]> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.read");
 
   const range = filters?.range ?? "all";
@@ -343,7 +362,7 @@ export async function getStaffAppointments(filters?: {
   // newest first when browsing the full history.
   const orderDir = filters?.date || range !== "all" ? "asc" : "desc";
 
-  const rows = await prisma.appointments.findMany({
+  const rows = await db.appointments.findMany({
     where,
     include: {
       patients: { select: { first_name: true, last_name: true, phone: true } },
@@ -372,9 +391,10 @@ export async function getStaffAppointments(filters?: {
 /** Branch-scoped invoice list for the staff billing page (read-only). */
 export async function getStaffInvoices(): Promise<StaffInvoiceRow[]> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("invoice.read");
 
-  const rows = await prisma.invoices.findMany({
+  const rows = await db.invoices.findMany({
     where: scopedWhere(tenant),
     include: {
       patients: { select: { first_name: true, last_name: true } },
@@ -405,8 +425,9 @@ export async function createStaffAppointment(data: {
   notes?: string;
 }) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.create");
-  const appointment = await createAppointmentForScope(tenant, data);
+  const appointment = await createAppointmentForScope(tenant, data, db);
   revalidateStaffRoutes();
   return appointment;
 }
@@ -417,9 +438,14 @@ export async function registerPatientAndCreateStaffAppointment(
 ): Promise<RegisterPatientResult> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("appointment.create");
 
-    const result = await registerPatientWithAppointmentForScope(tenant, data);
+    const result = await registerPatientWithAppointmentForScope(
+      tenant,
+      data,
+      db,
+    );
     if ("success" in result) {
       revalidateStaffRoutes();
       revalidatePath("/staff/patients");
@@ -436,9 +462,10 @@ export async function registerPatientAndCreateStaffAppointment(
 /** Check a patient in: flip to `checked_in` and stamp the check-in time. */
 export async function checkInStaffAppointment(id: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.create");
 
-  const appointment = await prisma.appointments.update({
+  const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },
     data: { status: "checked_in", checked_in_at: new Date() },
   });
@@ -453,13 +480,14 @@ export async function updateStaffAppointmentStatus(
   status: AppointmentStatus,
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   // Cancelling is a distinct front-desk permission; other transitions ride on
   // the create/scheduling permission staff already hold.
   await requirePermission(
     status === "cancelled" ? "appointment.cancel" : "appointment.create",
   );
 
-  const appointment = await prisma.appointments.update({
+  const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },
     data: {
       status,

@@ -1,17 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   ArrowUpDown,
   Building2,
-  HeartPulse,
+  Database,
+  Loader2,
   Plus,
+  RefreshCw,
   Search,
   Users,
   X,
 } from "lucide-react";
+
+import { retryTenantProvisioning } from "@/app/actions/app-owner/tenants";
 
 import { Link } from "@/i18n/routing";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +41,10 @@ export interface SerializedTenantRow {
   id: string;
   name: string;
   status: string;
+  approval_status?: string;
+  provisioning_status?: string;
+  schema_name?: string | null;
+  last_provisioning_error?: string | null;
   request_ref: string | null;
   created_at: string;
   email: string | null;
@@ -76,10 +86,28 @@ export function TenantsView({
   activeTab,
   tabCounts,
 }: TenantsViewProps) {
+  const router = useRouter();
   const locale = useLocale();
   const t = useTranslations("appOwner.tenants");
   const tCommon = useTranslations("appOwner.common");
   const [search, setSearch] = useState("");
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  const handleRetryProvisioning = (tenantId: string) => {
+    setRetryingId(tenantId);
+    startTransition(async () => {
+      const res = await retryTenantProvisioning(tenantId);
+      setRetryingId(null);
+      if ("error" in res) {
+        toast.error(res.error);
+        router.refresh();
+        return;
+      }
+      toast.success(t("provisioningRetriedToast"));
+      router.refresh();
+    });
+  };
 
   const filteredTenants = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -88,6 +116,7 @@ export function TenantsView({
       const haystacks = [
         tenant.name,
         tenant.request_ref,
+        tenant.schema_name,
         tenant.email,
         tenant.owner?.full_name,
         tenant.owner?.email,
@@ -130,10 +159,33 @@ export function TenantsView({
     const sub = tenant.subscription;
     const owner = tenant.owner;
     const isReviewable =
-      tenant.status === "under_review" || tenant.status === "rejected";
+      tenant.status === "pending_approval" ||
+      tenant.status === "under_review" ||
+      tenant.status === "rejected";
+    const canRetryProvisioning =
+      tenant.provisioning_status === "failed" ||
+      (tenant.status === "provisioning" && tenant.approval_status === "approved");
+    const isRetrying = retryingId === tenant.id;
 
     return (
       <div className="flex items-center justify-end gap-2">
+        {canRetryProvisioning && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            disabled={isRetrying}
+            onClick={() => handleRetryProvisioning(tenant.id)}
+            title={tenant.last_provisioning_error || undefined}
+          >
+            {isRetrying ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {t("retryProvisioning")}
+          </Button>
+        )}
         {isReviewable && (
           <TenantApprovalDialog
             tenant={{
@@ -174,6 +226,9 @@ export function TenantsView({
             name: tenant.name,
             status: tenant.status,
             auth_user_id: tenant.auth_user_id,
+            schema_name: tenant.schema_name,
+            provisioning_status: tenant.provisioning_status,
+            last_provisioning_error: tenant.last_provisioning_error,
           }}
           owner={
             owner
@@ -223,13 +278,19 @@ export function TenantsView({
         cell: ({ row }) => {
           const tenant = row.original;
           return (
-            <div className="min-w-0 max-w-[220px]">
+            <div className="min-w-0 max-w-[260px] space-y-0.5">
               <div className="truncate font-semibold text-foreground">
                 {tenant.name}
               </div>
               {tenant.owner?.email && (
                 <div className="truncate text-xs text-muted-foreground">
                   {tenant.owner.email}
+                </div>
+              )}
+              {tenant.schema_name && (
+                <div className="flex items-center gap-1 truncate font-mono text-[11px] text-muted-foreground">
+                  <Database className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{tenant.schema_name}</span>
                 </div>
               )}
             </div>
@@ -248,7 +309,14 @@ export function TenantsView({
       {
         accessorKey: "status",
         header: t("table.status"),
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge status={row.original.status} />
+            {row.original.provisioning_status === "failed" && (
+              <StatusBadge status="failed" />
+            )}
+          </div>
+        ),
       },
       {
         id: "subscription",
@@ -287,13 +355,6 @@ export function TenantsView({
             <span className="inline-flex items-center gap-1" title={t("staffLabel")}>
               <Users className="h-3.5 w-3.5" />
               {row.original.staffCount}
-            </span>
-            <span
-              className="inline-flex items-center gap-1"
-              title={t("patientsLabel")}
-            >
-              <HeartPulse className="h-3.5 w-3.5" />
-              {row.original.patientsCount}
             </span>
           </div>
         ),
@@ -478,10 +539,6 @@ export function TenantsView({
                         <span className="inline-flex items-center gap-1">
                           <Users className="h-3 w-3 text-muted-foreground" />
                           {tenant.staffCount}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <HeartPulse className="h-3 w-3 text-muted-foreground" />
-                          {tenant.patientsCount}
                         </span>
                       </div>
                     </div>

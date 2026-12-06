@@ -2,7 +2,7 @@
 
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import {
   clinicMedicineSchema,
@@ -111,12 +111,13 @@ export async function getClinicMedicines(params?: {
   category?: string;
 }): Promise<ActionResult<ClinicMedicinesPayload>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isMedicineRole(tenant.role)) {
     return { error: "Unauthorized" };
   }
 
-  const allRows = await prisma.medications.findMany({
+  const allRows = await db.medications.findMany({
     where: { clinic_id: tenant.clinicId },
     include: MEDICINE_INCLUDE,
     orderBy: [{ is_active: "desc" }, { generic_name: "asc" }],
@@ -167,6 +168,7 @@ export async function createClinicMedicine(
   data: ClinicMedicineFormData,
 ): Promise<ActionResult<ClinicMedicineRecord>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isMedicineRole(tenant.role)) {
     return { error: "Unauthorized" };
@@ -180,7 +182,7 @@ export async function createClinicMedicine(
   const d = parsed.data;
 
   try {
-    const created = await prisma.medications.create({
+    const created = await db.medications.create({
       data: {
         id: crypto.randomUUID(),
         clinic_id: tenant.clinicId,
@@ -231,6 +233,7 @@ export async function updateClinicMedicine(
   data: ClinicMedicineFormData,
 ): Promise<ActionResult<ClinicMedicineRecord>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isMedicineRole(tenant.role)) {
     return { error: "Unauthorized" };
@@ -241,7 +244,7 @@ export async function updateClinicMedicine(
     return { error: parsed.error.issues[0]?.message || "Invalid medicine data" };
   }
 
-  const existing = await prisma.medications.findFirst({
+  const existing = await db.medications.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     select: { id: true },
   });
@@ -252,7 +255,7 @@ export async function updateClinicMedicine(
   const d = parsed.data;
 
   try {
-    const updated = await prisma.medications.update({
+    const updated = await db.medications.update({
       where: { id },
       data: {
         generic_name: d.generic_name,
@@ -300,6 +303,7 @@ export async function stopClinicMedicine(
   input: StopMedicineInput,
 ): Promise<ActionResult<ClinicMedicineRecord>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isMedicineRole(tenant.role)) {
     return { error: "Unauthorized" };
@@ -312,7 +316,7 @@ export async function stopClinicMedicine(
 
   const { id, stop_reason } = parsed.data;
 
-  const existing = await prisma.medications.findFirst({
+  const existing = await db.medications.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     select: { id: true, is_active: true },
   });
@@ -323,7 +327,7 @@ export async function stopClinicMedicine(
     return { error: "Medicine is already stopped" };
   }
 
-  const updated = await prisma.medications.update({
+  const updated = await db.medications.update({
     where: { id },
     data: {
       is_active: false,
@@ -347,12 +351,13 @@ export async function resumeClinicMedicine(
   id: string,
 ): Promise<ActionResult<ClinicMedicineRecord>> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isMedicineRole(tenant.role)) {
     return { error: "Unauthorized" };
   }
 
-  const existing = await prisma.medications.findFirst({
+  const existing = await db.medications.findFirst({
     where: { id, clinic_id: tenant.clinicId },
     select: { id: true, is_active: true },
   });
@@ -363,7 +368,7 @@ export async function resumeClinicMedicine(
     return { error: "Medicine is already active" };
   }
 
-  const updated = await prisma.medications.update({
+  const updated = await db.medications.update({
     where: { id },
     data: {
       is_active: true,

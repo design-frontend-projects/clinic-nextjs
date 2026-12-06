@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto";
+
 /**
  * Strict validation, normalization, and safe SQL identifier quoting for
  * Schema-per-Tenant isolation (`{unique_tenant_identifier}_clinic_schema`).
@@ -10,10 +12,13 @@
 export const TENANT_SCHEMA_SUFFIX = "_clinic_schema";
 export const MAX_PG_IDENT_BYTES = 63;
 export const MAX_COLLISION_SUFFIX_BYTES = 5; // e.g. "_9999"
+export const UUID_SEGMENT_BYTES = 8;
 export const MAX_BASE_SLUG_BYTES =
   MAX_PG_IDENT_BYTES -
   TENANT_SCHEMA_SUFFIX.length -
   MAX_COLLISION_SUFFIX_BYTES; // 44 bytes
+export const MAX_UUID_SCHEMA_BASE_BYTES =
+  MAX_PG_IDENT_BYTES - TENANT_SCHEMA_SUFFIX.length - 1 - UUID_SEGMENT_BYTES; // 40 bytes
 
 export const TENANT_SCHEMA_REGEX = /^[a-z][a-z0-9_]{0,48}_clinic_schema$/;
 export const SAFE_PG_IDENT_REGEX = /^[a-z_][a-z0-9_]{0,62}$/;
@@ -166,5 +171,50 @@ export function buildCandidateSchemaName(
     normalizedBase.slice(0, maxBaseLen).replace(/_+$/g, "") || "clinic";
 
   const candidate = `${trimmedBase}${suffix}${TENANT_SCHEMA_SUFFIX}`;
+  return assertValidTenantSchemaName(candidate);
+}
+
+/**
+ * Build a validated tenant schema name combining tenant name, default clinic
+ * name (deduplicated when identical or absent), and an 8-hex UUID segment:
+ * `{tenant_slug}_{clinic_slug}_{uuid8}_clinic_schema` (strictly <= 63 bytes).
+ */
+export function buildTenantClinicUuidSchemaName(
+  tenantName: string,
+  clinicName?: string | null,
+  uuidHex?: string,
+): string {
+  const tenantSlug = normalizeTenantBaseSlug(tenantName);
+  const clinicSlug =
+    clinicName && clinicName.trim().length > 0
+      ? normalizeTenantBaseSlug(clinicName)
+      : "";
+
+  let combined =
+    clinicSlug && clinicSlug !== tenantSlug
+      ? `${tenantSlug}_${clinicSlug}`
+      : tenantSlug;
+
+  // Ensure combined slug respects reserved prefixes/names
+  for (const prefix of RESERVED_SCHEMA_PREFIXES) {
+    if (combined.startsWith(prefix)) {
+      combined = `t_${combined}`;
+      break;
+    }
+  }
+  if (RESERVED_SCHEMA_NAMES.has(combined)) {
+    combined = `t_${combined}`;
+  }
+
+  const rawHex = (uuidHex ?? randomUUID()).replace(/[^a-f0-9]/gi, "").toLowerCase();
+  const uuid8 =
+    rawHex.length >= UUID_SEGMENT_BYTES
+      ? rawHex.slice(0, UUID_SEGMENT_BYTES)
+      : rawHex.padEnd(UUID_SEGMENT_BYTES, "0");
+
+  const trimmedBase =
+    combined.slice(0, MAX_UUID_SCHEMA_BASE_BYTES).replace(/_+$/g, "") ||
+    "clinic";
+  const candidate = `${trimmedBase}_${uuid8}${TENANT_SCHEMA_SUFFIX}`;
   return assertValidTenantSchemaName(candidate);
 }

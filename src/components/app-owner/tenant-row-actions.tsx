@@ -13,6 +13,7 @@ import {
   unblockUser,
   emailUser,
   assignTenantPlan,
+  retryTenantProvisioning,
 } from "@/app/actions/app-owner/tenants";
 import { getSubscriptionPlans } from "@/app/actions/app-owner/plans";
 import { subscriptionWindow } from "@/lib/subscription-provisioning";
@@ -47,12 +48,20 @@ const BILLING_CYCLES = [
 ] as const;
 const SUB_STATUSES = [
   "active",
+  "trial",
   "past_due",
+  "grace_period",
+  "expired",
   "suspended",
   "cancelled",
   "pending_approval",
 ] as const;
-const PAYMENT_STATUSES = ["pending", "paid", "refunded"] as const;
+const PAYMENT_STATUSES = [
+  "pending",
+  "succeeded",
+  "failed",
+  "refunded",
+] as const;
 
 type BillingCycle = (typeof BILLING_CYCLES)[number];
 type SubStatus = (typeof SUB_STATUSES)[number];
@@ -84,6 +93,9 @@ interface TenantRowActionsProps {
     name: string;
     status: string;
     auth_user_id?: string | null;
+    schema_name?: string | null;
+    provisioning_status?: string;
+    last_provisioning_error?: string | null;
   };
   owner: TenantOwner | null;
   subscription?: TenantSubscriptionSnapshot | null;
@@ -125,10 +137,14 @@ export function TenantRowActions({
       ? subscription?.status
       : "active"
   ) as SubStatus;
+  const normalizedPaymentStatus =
+    subscription?.payment_status === "paid"
+      ? "succeeded"
+      : subscription?.payment_status;
   const initialPayment = (
-    PAYMENT_STATUSES.includes(subscription?.payment_status as PaymentStatusOption)
-      ? subscription?.payment_status
-      : "paid"
+    PAYMENT_STATUSES.includes(normalizedPaymentStatus as PaymentStatusOption)
+      ? normalizedPaymentStatus
+      : "succeeded"
   ) as PaymentStatusOption;
 
   const [planId, setPlanId] = useState<string>(subscription?.plan_id ?? "");
@@ -172,8 +188,6 @@ export function TenantRowActions({
     });
   };
 
-  const ownerAuthUserId = owner?.auth_user_id ?? tenant.auth_user_id ?? null;
-
   const handleAssignPlan = () => {
     if (!planId) {
       toast.error(t("toastSelectPlan"));
@@ -181,7 +195,7 @@ export function TenantRowActions({
     }
     run(() =>
       assignTenantPlan({
-        tenant_id: ownerAuthUserId || tenant.id,
+        tenant_id: tenant.id,
         plan_id: planId,
         billing_cycle: billingCycle,
         price: Number(price || 0),
@@ -227,27 +241,51 @@ export function TenantRowActions({
             <p className="text-xs text-muted-foreground capitalize">
               {t("currentStatus", { status: tenant.status })}
             </p>
-            {isSuspended ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={isPending}
-                onClick={() => run(() => activateTenant(tenant.id))}
-              >
-                {t("activateTenant")}
-              </Button>
-            ) : (
-              <Button
-                variant="destructive"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled={isPending}
-                onClick={() => run(() => suspendTenant(tenant.id))}
-              >
-                {t("suspendTenant")}
-              </Button>
+            {tenant.schema_name && (
+              <div className="rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-muted-foreground break-all">
+                {tenant.schema_name}
+              </div>
             )}
+            {tenant.last_provisioning_error && (
+              <p className="text-xs text-destructive">
+                {tenant.last_provisioning_error}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {isSuspended ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full sm:w-auto"
+                  disabled={isPending}
+                  onClick={() => run(() => activateTenant(tenant.id))}
+                >
+                  {t("activateTenant")}
+                </Button>
+              ) : (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="w-full sm:w-auto"
+                  disabled={isPending}
+                  onClick={() => run(() => suspendTenant(tenant.id))}
+                >
+                  {t("suspendTenant")}
+                </Button>
+              )}
+              {(tenant.provisioning_status === "failed" ||
+                tenant.status === "provisioning") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full sm:w-auto"
+                  disabled={isPending}
+                  onClick={() => run(() => retryTenantProvisioning(tenant.id))}
+                >
+                  {t("retryProvisioning")}
+                </Button>
+              )}
+            </div>
           </section>
 
           <section className="space-y-3 rounded-[var(--radius-button)] border border-hairline bg-canvas-soft/60 p-4 dark:bg-surface-elevated/50">

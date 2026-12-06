@@ -6,7 +6,7 @@ import { isBypassRole } from "@/lib/rbac";
 import { rbacService } from "./services/rbac.service";
 import { evaluationService } from "./services/evaluation.service";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, runWithTenantSchema } from "@/lib/db/tenant-context";
 import { requirePermission } from "./middleware";
 import {
   RoleCreateInput,
@@ -17,19 +17,18 @@ import {
   AuditLogsQueryInput,
 } from "./domain/dtos";
 
-// Helper to safely extract error message
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
 }
 
-// Utility helper to get current actor details from auth context
 async function getActor() {
   const tenant = await requireTenantInfo();
   return {
     id: tenant.profileId,
     email: tenant.email || "system@clinicpro.com",
     clinicId: tenant.clinicId,
+    schemaName: tenant.schemaName,
   };
 }
 
@@ -41,41 +40,42 @@ export async function getUserAuthorizationAction() {
       return { error: "Unauthenticated" };
     }
 
-    const clinic = await prisma.clinics.findFirst({
+    const db = getTenantDb(tenant.schemaName);
+    const clinic = await db.clinics.findFirst({
       where: { id: tenant.clinicId },
       select: { name: true },
     });
 
-    const userRoles = await rbacService.getUserRoles(
-      tenant.clinicId,
-      tenant.profileId,
-    );
-    const roleNames = userRoles.map((ur) => ur.roles.name);
+    return runWithTenantSchema(tenant.schemaName, async () => {
+      const userRoles = await rbacService.getUserRoles(
+        tenant.clinicId!,
+        tenant.profileId,
+      );
+      const roleNames = userRoles.map((ur) => ur.roles.name);
 
-    // Evaluate permissions — bypass roles (owner/admin/app_owner) have full
-    // access server-side via lib/rbac, so mirror that on the client.
-    const permissions = isBypassRole(tenant.role)
-      ? ["*"]
-      : await evaluationService.getUserActivePermissions(
-          tenant.clinicId,
-          tenant.profileId,
-        );
+      const permissions = isBypassRole(tenant.role)
+        ? ["*"]
+        : await evaluationService.getUserActivePermissions(
+            tenant.clinicId!,
+            tenant.profileId,
+          );
 
-    return {
-      data: {
-        user: {
-          id: tenant.profileId,
-          email: tenant.email,
-          fullName: tenant.fullName,
+      return {
+        data: {
+          user: {
+            id: tenant.profileId,
+            email: tenant.email,
+            fullName: tenant.fullName,
+          },
+          tenant: {
+            clinicId: tenant.clinicId!,
+            name: clinic?.name || "Clinic",
+          },
+          roles: roleNames,
+          permissions,
         },
-        tenant: {
-          clinicId: tenant.clinicId,
-          name: clinic?.name || "Clinic",
-        },
-        roles: roleNames,
-        permissions,
-      },
-    };
+      };
+    });
   } catch (error: unknown) {
     return {
       error: getErrorMessage(error) || "Failed to retrieve authorization data",
@@ -88,7 +88,9 @@ export async function getRolesAction() {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.getRoles(actor.clinicId);
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.getRoles(actor.clinicId),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -100,7 +102,9 @@ export async function getRoleDetailsAction(roleId: string) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.getRole(actor.clinicId, roleId);
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.getRole(actor.clinicId, roleId),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -112,7 +116,9 @@ export async function createRoleAction(input: RoleCreateInput) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const role = await rbacService.createRole(actor.clinicId, input, actor);
+    const role = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.createRole(actor.clinicId, input, actor),
+    );
     revalidatePath("/settings/roles");
     return { success: true, data: role };
   } catch (error: unknown) {
@@ -125,11 +131,8 @@ export async function updateRoleAction(roleId: string, input: RoleUpdateInput) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const role = await rbacService.updateRole(
-      actor.clinicId,
-      roleId,
-      input,
-      actor,
+    const role = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.updateRole(actor.clinicId, roleId, input, actor),
     );
     revalidatePath("/settings/roles");
     revalidatePath(`/settings/roles/${roleId}`);
@@ -144,7 +147,9 @@ export async function deleteRoleAction(roleId: string) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    await rbacService.deleteRole(actor.clinicId, roleId, actor);
+    await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.deleteRole(actor.clinicId, roleId, actor),
+    );
     revalidatePath("/settings/roles");
     return { success: true };
   } catch (error: unknown) {
@@ -157,11 +162,8 @@ export async function cloneRoleAction(roleId: string, newName: string) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const role = await rbacService.cloneRole(
-      actor.clinicId,
-      roleId,
-      newName,
-      actor,
+    const role = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.cloneRole(actor.clinicId, roleId, newName, actor),
     );
     revalidatePath("/settings/roles");
     return { success: true, data: role };
@@ -178,11 +180,8 @@ export async function toggleRoleActiveAction(
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const role = await rbacService.toggleRoleActive(
-      actor.clinicId,
-      roleId,
-      isActive,
-      actor,
+    const role = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.toggleRoleActive(actor.clinicId, roleId, isActive, actor),
     );
     revalidatePath("/settings/roles");
     return { success: true, data: role };
@@ -194,8 +193,10 @@ export async function toggleRoleActiveAction(
 // 9. Permissions list
 export async function getPermissionsAction() {
   try {
-    await requireTenantInfo();
-    const data = await rbacService.getPermissions();
+    const tenant = await requireTenantInfo();
+    const data = await runWithTenantSchema(tenant.schemaName, () =>
+      rbacService.getPermissions(),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -205,8 +206,10 @@ export async function getPermissionsAction() {
 // 10. Categories list
 export async function getPermissionCategoriesAction() {
   try {
-    await requireTenantInfo();
-    const data = await rbacService.getPermissionCategories();
+    const tenant = await requireTenantInfo();
+    const data = await runWithTenantSchema(tenant.schemaName, () =>
+      rbacService.getPermissionCategories(),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -216,8 +219,10 @@ export async function getPermissionCategoriesAction() {
 // 11. Groups list
 export async function getPermissionGroupsAction() {
   try {
-    await requireTenantInfo();
-    const data = await rbacService.getPermissionGroups();
+    const tenant = await requireTenantInfo();
+    const data = await runWithTenantSchema(tenant.schemaName, () =>
+      rbacService.getPermissionGroups(),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -229,10 +234,8 @@ export async function assignUserRolesAction(input: UserRoleAssignInput) {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.assignUserRoles(
-      actor.clinicId,
-      input,
-      actor,
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.assignUserRoles(actor.clinicId, input, actor),
     );
     revalidatePath("/settings/user-roles");
     revalidatePath("/settings/users");
@@ -249,10 +252,8 @@ export async function setUserPermissionOverrideAction(
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.setUserPermissionOverride(
-      actor.clinicId,
-      input,
-      actor,
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.setUserPermissionOverride(actor.clinicId, input, actor),
     );
     revalidatePath("/settings/user-roles");
     return { success: true, data };
@@ -266,7 +267,9 @@ export async function getRoleHierarchyAction() {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.getRoleHierarchy(actor.clinicId);
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.getRoleHierarchy(actor.clinicId),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -280,10 +283,8 @@ export async function addRoleHierarchyLinkAction(
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const data = await rbacService.addRoleHierarchyLink(
-      actor.clinicId,
-      input,
-      actor,
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.addRoleHierarchyLink(actor.clinicId, input, actor),
     );
     revalidatePath("/settings/roles");
     return { success: true, data };
@@ -300,11 +301,13 @@ export async function removeRoleHierarchyLinkAction(
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    await rbacService.removeRoleHierarchyLink(
-      actor.clinicId,
-      parentRoleId,
-      childRoleId,
-      actor,
+    await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.removeRoleHierarchyLink(
+        actor.clinicId,
+        parentRoleId,
+        childRoleId,
+        actor,
+      ),
     );
     revalidatePath("/settings/roles");
     return { success: true };
@@ -318,7 +321,9 @@ export async function getAuditLogsAction(query: AuditLogsQueryInput) {
   try {
     const actor = await getActor();
     await requirePermission("settings.audit.read");
-    const data = await rbacService.audit.getLogs(actor.clinicId, query);
+    const data = await runWithTenantSchema(actor.schemaName, () =>
+      rbacService.audit.getLogs(actor.clinicId, query),
+    );
     return { data };
   } catch (error: unknown) {
     return { error: getErrorMessage(error) };
@@ -330,14 +335,9 @@ export async function getProfilesAction() {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
+    const db = getTenantDb(actor.schemaName);
 
-    // Fetch all profiles belonging to the same clinic
-    const profiles = await prisma.profiles.findMany({
-      // where: {
-      //   user_roles: {
-      //     some: { tenant_id: actor.clinicId }
-      //   }
-      // },
+    const profiles = await db.profiles.findMany({
       include: {
         user_roles: {
           include: { roles: true },
@@ -351,11 +351,13 @@ export async function getProfilesAction() {
   }
 }
 
-// 19. Get Clinic profiles (All profiles registered in the system - helper for assignments)
+// 19. Get Clinic profiles
 export async function getAllProfilesAction() {
   try {
+    const actor = await getActor();
     await requirePermission("settings.roles.manage");
-    const profiles = await prisma.profiles.findMany({
+    const db = getTenantDb(actor.schemaName);
+    const profiles = await db.profiles.findMany({
       orderBy: { full_name: "asc" },
     });
     return { data: profiles };
@@ -373,9 +375,10 @@ export async function setRolePermissionCellAction(
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
+    const db = getTenantDb(actor.schemaName);
 
     if (state === "none") {
-      await prisma.role_permissions.deleteMany({
+      await db.role_permissions.deleteMany({
         where: {
           tenant_id: actor.clinicId,
           role_id: roleId,
@@ -384,7 +387,7 @@ export async function setRolePermissionCellAction(
       });
     } else {
       const isDeny = state === "deny";
-      await prisma.role_permissions.upsert({
+      await db.role_permissions.upsert({
         where: {
           tenant_id_role_id_permission_id: {
             tenant_id: actor.clinicId,
@@ -416,8 +419,9 @@ export async function getRolePermissionsMatrixDataAction() {
   try {
     const actor = await getActor();
     await requirePermission("settings.roles.manage");
+    const db = getTenantDb(actor.schemaName);
 
-    const rolePermissions = await prisma.role_permissions.findMany({
+    const rolePermissions = await db.role_permissions.findMany({
       where: { tenant_id: actor.clinicId, deleted_at: null },
       select: { role_id: true, permission_id: true, is_deny: true },
     });

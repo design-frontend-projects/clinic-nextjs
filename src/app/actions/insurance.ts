@@ -2,7 +2,7 @@
 
 import { randomUUID } from "crypto";
 
-import { prisma } from "@/lib/prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { isPolicyEligible, remainingVisits } from "@/lib/insurance";
 import {
@@ -64,8 +64,9 @@ function normalizeOptionalCategoryRule(
 
 export async function getInsuranceProviders(): Promise<InsuranceProviderRow[]> {
   const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
 
-  const rows = await prisma.insurance_providers.findMany({
+  const rows = await db.insurance_providers.findMany({
     where: { clinic_id: tenant.clinicId, deleted_at: null },
     include: {
       _count: {
@@ -109,6 +110,7 @@ export async function getInsuranceProviders(): Promise<InsuranceProviderRow[]> {
 export async function createInsuranceProvider(data: InsuranceProviderData) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
     const result = insuranceProviderSchema.safeParse(data);
     if (!result.success) return { error: firstIssue(result.error) };
     const parsed = result.data;
@@ -129,7 +131,7 @@ export async function createInsuranceProvider(data: InsuranceProviderData) {
       parsed.deduction_type,
     );
 
-    await prisma.insurance_providers.create({
+    await db.insurance_providers.create({
       data: {
         id: randomUUID(),
         clinic_id: tenant.clinicId,
@@ -164,6 +166,7 @@ export async function updateInsuranceProvider(
 ) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
     const result = insuranceProviderSchema.safeParse(data);
     if (!result.success) return { error: firstIssue(result.error) };
     const parsed = result.data;
@@ -184,7 +187,7 @@ export async function updateInsuranceProvider(
       parsed.deduction_type,
     );
 
-    const { count } = await prisma.insurance_providers.updateMany({
+    const { count } = await db.insurance_providers.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: {
         name: parsed.name,
@@ -216,8 +219,9 @@ export async function updateInsuranceProvider(
 export async function deleteInsuranceProvider(id: string) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
 
-    const { count } = await prisma.insurance_providers.updateMany({
+    const { count } = await db.insurance_providers.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: { deleted_at: new Date(), is_active: false },
     });
@@ -240,8 +244,9 @@ export async function getPatientInsurances(
   patientId: string,
 ): Promise<PatientInsuranceRow[]> {
   const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
 
-  const rows = await prisma.patient_insurances.findMany({
+  const rows = await db.patient_insurances.findMany({
     where: {
       patient_id: patientId,
       clinic_id: tenant.clinicId,
@@ -257,16 +262,17 @@ export async function getPatientInsurances(
 export async function assignPatientInsurance(data: AssignPatientInsuranceData) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
     const result = assignPatientInsuranceSchema.safeParse(data);
     if (!result.success) return { error: firstIssue(result.error) };
     const parsed = result.data;
 
     const [patient, provider] = await Promise.all([
-      prisma.patients.findFirst({
+      db.patients.findFirst({
         where: { id: parsed.patient_id, clinic_id: tenant.clinicId },
         select: { id: true },
       }),
-      prisma.insurance_providers.findFirst({
+      db.insurance_providers.findFirst({
         where: {
           id: parsed.provider_id,
           clinic_id: tenant.clinicId,
@@ -278,7 +284,7 @@ export async function assignPatientInsurance(data: AssignPatientInsuranceData) {
     if (!patient) return { error: "Patient not found." };
     if (!provider) return { error: "Insurance company not found." };
 
-    const existing = await prisma.patient_insurances.findFirst({
+    const existing = await db.patient_insurances.findFirst({
       where: {
         patient_id: parsed.patient_id,
         provider_id: parsed.provider_id,
@@ -290,7 +296,7 @@ export async function assignPatientInsurance(data: AssignPatientInsuranceData) {
       return { error: "Patient already has a policy with this company." };
     }
 
-    await prisma.patient_insurances.create({
+    await db.patient_insurances.create({
       data: {
         id: randomUUID(),
         clinic_id: tenant.clinicId,
@@ -315,11 +321,12 @@ export async function updatePatientInsurance(
 ) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
     const result = assignPatientInsuranceSchema.safeParse(data);
     if (!result.success) return { error: firstIssue(result.error) };
     const parsed = result.data;
 
-    const { count } = await prisma.patient_insurances.updateMany({
+    const { count } = await db.patient_insurances.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: {
         policy_number: parsed.policy_number || null,
@@ -339,8 +346,9 @@ export async function updatePatientInsurance(
 export async function removePatientInsurance(id: string) {
   try {
     const tenant = await requireInsuranceManager();
+  const db = getTenantDb(tenant.schemaName);
 
-    const { count } = await prisma.patient_insurances.updateMany({
+    const { count } = await db.patient_insurances.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: { deleted_at: new Date(), is_active: false },
     });

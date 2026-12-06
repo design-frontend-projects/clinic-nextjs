@@ -1,7 +1,9 @@
 import { auditService } from "@/features/rbac/services/audit.service";
+import { runWithTenantSchema } from "@/lib/db/tenant-context";
 
 export interface ClinicalAuditParams {
   clinicId: string;
+  schemaName?: string | null;
   actorId?: string | null;
   actorEmail?: string | null;
   action: string;
@@ -18,14 +20,16 @@ export interface ClinicalAuditParams {
  */
 export async function logClinicalAudit(params: ClinicalAuditParams): Promise<void> {
   try {
-    await auditService.logChange(params.clinicId, params.action, {
-      actorId: params.actorId ?? null,
-      actorEmail: params.actorEmail ?? null,
-      entityType: params.entityType,
-      entityId: params.entityId ?? null,
-      oldValues: params.oldValues ?? null,
-      newValues: params.newValues ?? null,
-    });
+    await runWithTenantSchema(params.schemaName, () =>
+      auditService.logChange(params.clinicId, params.action, {
+        actorId: params.actorId ?? null,
+        actorEmail: params.actorEmail ?? null,
+        entityType: params.entityType,
+        entityId: params.entityId ?? null,
+        oldValues: params.oldValues ?? null,
+        newValues: params.newValues ?? null,
+      }),
+    );
   } catch (err) {
     if (process.env.NODE_ENV !== "test") {
       console.warn("[clinical-audit] Failed to write audit log:", err);

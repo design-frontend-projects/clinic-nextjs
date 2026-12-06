@@ -2,7 +2,7 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import { requireAuthenticatedTenant } from "@/lib/auth";
 import { isBypassRole } from "@/lib/rbac";
 import {
@@ -66,6 +66,7 @@ type ResolvedRecipient = { id: string; role: string; tenantId: string | null };
 async function resolveRecipients(
   input: SendNotificationData,
   capability: SenderCapability,
+  db: TenantDbClient,
 ): Promise<ResolvedRecipient[] | { error: string }> {
   if (capability.scope === "platform") {
     // Platform senders may only target tenant owners.
@@ -73,14 +74,14 @@ async function resolveRecipients(
       return { error: "Platform notifications can only target tenant owners." };
     }
     if (input.audience === "role_group") {
-      const owners = await prisma.profiles.findMany({
+      const owners = await db.profiles.findMany({
         where: { role: "owner", status: "active" },
         select: { id: true, role: true, tenant_id: true },
       });
       return owners.map((o) => ({ id: o.id, role: "owner", tenantId: o.tenant_id }));
     }
     // individual: every target must be an owner.
-    const owners = await prisma.profiles.findMany({
+    const owners = await db.profiles.findMany({
       where: { id: { in: input.targetProfileIds ?? [] }, role: "owner", status: "active" },
       select: { id: true, role: true, tenant_id: true },
     });
@@ -94,14 +95,14 @@ async function resolveRecipients(
     if (!input.targetRole || !allowedTargets.has(input.targetRole)) {
       return { error: "You are not allowed to send to that recipient group." };
     }
-    const people = await prisma.profiles.findMany({
+    const people = await db.profiles.findMany({
       where: { tenant_id: clinicId, role: input.targetRole, status: "active" },
       select: { id: true, role: true },
     });
     return people.map((p) => ({ id: p.id, role: p.role ?? input.targetRole!, tenantId: clinicId }));
   }
   // individual: targets must be in the sender's tenant with an allowed role.
-  const people = await prisma.profiles.findMany({
+  const people = await db.profiles.findMany({
     where: {
       id: { in: input.targetProfileIds ?? [] },
       tenant_id: clinicId,
@@ -115,9 +116,12 @@ async function resolveRecipients(
 }
 
 /** Reject if the sender has exceeded the per-minute send cap. */
-async function isRateLimited(senderId: string): Promise<boolean> {
+async function isRateLimited(
+  senderId: string,
+  db: TenantDbClient,
+): Promise<boolean> {
   const cutoff = new Date(Date.now() - 60_000);
-  const recentGroups = await prisma.notifications.groupBy({
+  const recentGroups = await db.notifications.groupBy({
     by: ["group_id"],
     where: { sender_id: senderId, created_at: { gt: cutoff } },
   });
@@ -135,16 +139,17 @@ export async function sendNotification(
     }
 
     const sender = await requireAuthenticatedTenant();
+    const db = getTenantDb(sender.schemaName);
     const capability = resolveSenderCapability(sender);
     if (!capability) {
       return { error: "You are not allowed to send notifications." };
     }
 
-    if (await isRateLimited(sender.profileId)) {
+    if (await isRateLimited(sender.profileId, db)) {
       return { error: "You're sending too fast. Please wait a moment and try again." };
     }
 
-    const recipients = await resolveRecipients(parsed.data, capability);
+    const recipients = await resolveRecipients(parsed.data, capability, db);
     if ("error" in recipients) return recipients;
 
     // Never notify the sender themselves.
@@ -155,7 +160,7 @@ export async function sendNotification(
 
     const groupId = randomUUID();
     const now = new Date();
-    await prisma.notifications.createMany({
+    await db.notifications.createMany({
       data: targets.map((r) => ({
         tenant_id: r.tenantId,
         group_id: groupId,
@@ -194,6 +199,7 @@ export async function getMyNotifications(
     }
     const { status, page, pageSize } = parsed.data;
     const sender = await requireAuthenticatedTenant();
+    const db = getTenantDb(sender.schemaName);
 
     const where = {
       recipient_id: sender.profileId,
@@ -202,7 +208,7 @@ export async function getMyNotifications(
     };
 
     const [rows, total] = await Promise.all([
-      prisma.notifications.findMany({
+      db.notifications.findMany({
         where,
         orderBy: { created_at: "desc" },
         skip: (page - 1) * pageSize,
@@ -222,7 +228,7 @@ export async function getMyNotifications(
           read_at: true,
         },
       }),
-      prisma.notifications.count({ where }),
+      db.notifications.count({ where }),
     ]);
 
     return {
@@ -254,7 +260,8 @@ export async function getMyNotifications(
 export async function getUnreadCount(): Promise<number> {
   try {
     const sender = await requireAuthenticatedTenant();
-    return prisma.notifications.count({
+    const db = getTenantDb(sender.schemaName);
+    return db.notifications.count({
       where: { recipient_id: sender.profileId, status: "unread", deleted_at: null },
     });
   } catch {
@@ -268,7 +275,8 @@ export async function markNotificationRead(
 ): Promise<{ success: true } | { error: string }> {
   try {
     const sender = await requireAuthenticatedTenant();
-    const result = await prisma.notifications.updateMany({
+    const db = getTenantDb(sender.schemaName);
+    const result = await db.notifications.updateMany({
       where: { id, recipient_id: sender.profileId, status: "unread" },
       data: { status: "read", read_at: new Date() },
     });
@@ -290,7 +298,8 @@ export async function markAllNotificationsRead(): Promise<
 > {
   try {
     const sender = await requireAuthenticatedTenant();
-    const result = await prisma.notifications.updateMany({
+    const db = getTenantDb(sender.schemaName);
+    const result = await db.notifications.updateMany({
       where: { recipient_id: sender.profileId, status: "unread" },
       data: { status: "read", read_at: new Date() },
     });
@@ -313,12 +322,13 @@ export async function getRecipientCandidates(
     const sender = await requireAuthenticatedTenant();
     const capability = resolveSenderCapability(sender);
     if (!capability) return [];
+    const db = getTenantDb(sender.schemaName);
 
     const nameFilter = search?.trim()
       ? { full_name: { contains: search.trim(), mode: "insensitive" as const } }
       : {};
 
-    const rows = await prisma.profiles.findMany({
+    const rows = await db.profiles.findMany({
       where:
         capability.scope === "platform"
           ? { role: "owner", status: "active", ...nameFilter }
@@ -358,11 +368,12 @@ export async function getSentNotifications(
 
     const sender = await requireAuthenticatedTenant();
     if (!resolveSenderCapability(sender)) return fallback;
+    const db = getTenantDb(sender.schemaName);
 
     const where = { sender_id: sender.profileId, deleted_at: null };
 
     const [groups, allGroups] = await Promise.all([
-      prisma.notifications.groupBy({
+      db.notifications.groupBy({
         by: ["group_id"],
         where,
         _count: { recipient_id: true },
@@ -379,7 +390,7 @@ export async function getSentNotifications(
         take: pageSize,
       }),
       // Distinct-group total for pagination (one entry per send).
-      prisma.notifications.groupBy({ by: ["group_id"], where }),
+      db.notifications.groupBy({ by: ["group_id"], where }),
     ]);
 
     return {
@@ -414,9 +425,10 @@ export async function getSentNotificationDraft(
 ): Promise<SendNotificationData | { error: string }> {
   try {
     const sender = await requireAuthenticatedTenant();
+    const db = getTenantDb(sender.schemaName);
 
     // Ownership guard: only the original sender may reuse the group.
-    const rows = await prisma.notifications.findMany({
+    const rows = await db.notifications.findMany({
       where: { group_id: groupId, sender_id: sender.profileId, deleted_at: null },
       select: {
         recipient_id: true,

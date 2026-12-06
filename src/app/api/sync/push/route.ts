@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireTenantInfo } from "@/lib/auth";
+import { getTenantDbBase } from "@/lib/db/tenant-context";
 import { COLLECTION_BY_NAME } from "@/lib/offline/collection-registry";
 import {
   pushChangesForClinic,
@@ -60,11 +61,13 @@ export async function POST(request: NextRequest) {
     }
 
     const tenant = await requireTenantInfo();
+    const dbBase = getTenantDbBase(tenant.schemaName);
     const conflicts = await pushChangesForClinic(
       spec,
       tenant.clinicId,
       tenant.branchId ?? null,
       parsed.data.rows as PushRow[],
+      dbBase,
     );
 
     return NextResponse.json(

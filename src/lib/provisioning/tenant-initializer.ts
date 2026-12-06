@@ -38,6 +38,7 @@ interface CoreTenantSeedRow {
   readonly owner_full_name: string | null;
   readonly owner_phone: string | null;
   readonly request_ref: string | null;
+  readonly clinic_name: string | null;
   readonly registration_number: string | null;
   readonly specialty_id: string | null;
   readonly reviewed_by: string | null;
@@ -139,6 +140,7 @@ export async function initializeTenantOperationalData(
             u."full_name" AS owner_full_name,
             u."phone" AS owner_phone,
             reg."request_ref",
+            reg."clinic_name",
             reg."registration_number",
             reg."specialty_id",
             reg."reviewed_by",
@@ -182,6 +184,21 @@ export async function initializeTenantOperationalData(
   const timezone = readOptionalString(infoRecord, "timezone") ?? "UTC";
   const locale = readOptionalString(infoRecord, "locale") ?? "en";
 
+  const primaryClinicName = row.clinic_name || row.tenant_name;
+  const initialBranch = asJsonRecord(infoRecord.initial_branch);
+  const branchName = readOptionalString(initialBranch, "name") ?? "Main Branch";
+  const branchAddress =
+    readOptionalString(initialBranch, "address") ?? row.address;
+  const branchPhone =
+    readOptionalString(initialBranch, "phone") ??
+    row.contact_phone ??
+    row.owner_phone;
+  const doctorSpecialtyIds = Array.isArray(infoRecord.doctor_specialty_ids)
+    ? infoRecord.doctor_specialty_ids.filter(
+        (id): id is string => typeof id === "string" && UUID_REGEX.test(id),
+      )
+    : [];
+
   await client.query("BEGIN");
   try {
     // 1. Primary clinic row (deterministic id = tenant.id)
@@ -217,7 +234,7 @@ export async function initializeTenantOperationalData(
        RETURNING "id"`,
       [
         safeTenantId,
-        row.tenant_name,
+        primaryClinicName,
         row.registration_number,
         row.contact_email ?? row.owner_email,
         row.contact_phone ?? row.owner_phone,
@@ -264,15 +281,16 @@ export async function initializeTenantOperationalData(
              "owner_id", "clinic_id", "name", "address", "phone", "status"
            )
            VALUES (
-             $1::uuid, $2::uuid, 'Main Branch', $3, $4,
+             $1::uuid, $2::uuid, $3, $4, $5,
              'active'::${schemaIdent}."BranchStatus"
            )
            RETURNING "id"`,
           [
             row.owner_auth_user_id,
             clinicId,
-            row.address,
-            row.contact_phone ?? row.owner_phone,
+            branchName,
+            branchAddress,
+            branchPhone,
           ],
         );
         mainBranchId = branchRes.rows[0].id;
@@ -385,6 +403,15 @@ export async function initializeTenantOperationalData(
       [ownerProfileId, clinicId, mainBranchId],
     );
 
+    for (const specialtyId of doctorSpecialtyIds) {
+      await client.query(
+        `INSERT INTO ${schemaIdent}."doctor_specialties" ("profile_id", "specialty_id")
+         VALUES ($1::uuid, $2::uuid)
+         ON CONFLICT DO NOTHING`,
+        [ownerProfileId, specialtyId],
+      );
+    }
+
     // 5. Ensure default RBAC roles exist and assign 'Tenant Owner' to owner profile
     await client.query(
       `SELECT ${schemaIdent}.seed_tenant_default_rbac($1::uuid)`,
@@ -420,7 +447,7 @@ export async function initializeTenantOperationalData(
 
     // 6. Seed default tenant_configuration singleton
     const clinicProfilePayload = {
-      name: row.tenant_name,
+      name: primaryClinicName,
       email: row.contact_email ?? row.owner_email,
       phone: row.contact_phone ?? row.owner_phone,
       country: row.country,

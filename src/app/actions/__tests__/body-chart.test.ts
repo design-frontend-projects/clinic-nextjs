@@ -45,6 +45,9 @@ const {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/db/core-prisma", () => ({
+  prismaCore: { specialties: mockPrisma.specialties },
+}));
 vi.mock("@/lib/auth", () => ({ requireTenantInfo: mockRequireTenantInfo }));
 vi.mock("@/lib/permissions", () => ({ hasPermission: mockHasPermission }));
 vi.mock("@/lib/patient-auth", () => ({

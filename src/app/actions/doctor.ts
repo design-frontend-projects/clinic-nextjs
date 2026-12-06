@@ -1,6 +1,6 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import type { BillingItemCategory } from "@/types/billing.types";
 import type { BookingCatalogItemOption } from "@/types/booking.types";
@@ -73,6 +73,7 @@ function isPractitioner(role: string): boolean {
 
 export async function getDoctorDashboardStats() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized: Only practitioners can access this data");
@@ -85,7 +86,7 @@ export async function getDoctorDashboardStats() {
 
   const [todayAppointments, pendingLabResults, recentPatients] =
     await Promise.all([
-      prisma.appointments.findMany({
+      db.appointments.findMany({
         where: {
           clinic_id: tenant.clinicId,
           doctor_id: tenant.profileId,
@@ -100,7 +101,7 @@ export async function getDoctorDashboardStats() {
         },
         orderBy: { appointment_date: "asc" },
       }),
-      prisma.lab_orders.count({
+      db.lab_orders.count({
         where: {
           clinic_id: tenant.clinicId,
           doctor_id: tenant.profileId,
@@ -109,7 +110,7 @@ export async function getDoctorDashboardStats() {
           },
         },
       }),
-      prisma.appointments.findMany({
+      db.appointments.findMany({
         where: {
           clinic_id: tenant.clinicId,
           doctor_id: tenant.profileId,
@@ -176,6 +177,7 @@ export interface DoctorAppointmentsFilter {
 
 export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized");
@@ -211,7 +213,7 @@ export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
     where.status = status;
   }
 
-  const rows = await prisma.appointments.findMany({
+  const rows = await db.appointments.findMany({
     where,
     include: {
       patients: {
@@ -250,8 +252,9 @@ export async function getPatientDetails(
   appointmentId?: string,
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const patient = await prisma.patients.findUnique({
+  const patient = await db.patients.findUnique({
     where: {
       id: patientId,
       clinic_id: tenant.clinicId,
@@ -261,14 +264,14 @@ export async function getPatientDetails(
   if (!patient) throw new Error("Patient not found");
 
   const [history, prescriptions, labOrders, currentAppt] = await Promise.all([
-    prisma.encounters.findMany({
+    db.encounters.findMany({
       where: { patient_id: patientId, clinic_id: tenant.clinicId },
       include: {
         profiles: { select: { full_name: true } }, // doctor name
       },
       orderBy: { encounter_date: "desc" },
     }),
-    prisma.prescriptions.findMany({
+    db.prescriptions.findMany({
       where: { patient_id: patientId, clinic_id: tenant.clinicId },
       include: {
         prescription_items: {
@@ -280,7 +283,7 @@ export async function getPatientDetails(
       },
       orderBy: { issued_at: "desc" },
     }),
-    prisma.lab_orders.findMany({
+    db.lab_orders.findMany({
       where: { patient_id: patientId, clinic_id: tenant.clinicId },
       include: {
         lab_results: true,
@@ -298,7 +301,7 @@ export async function getPatientDetails(
       orderBy: { created_at: "desc" },
     }),
     appointmentId && isPractitioner(tenant.role)
-      ? prisma.appointments.findFirst({
+      ? db.appointments.findFirst({
           where: {
             id: appointmentId,
             clinic_id: tenant.clinicId,
@@ -322,7 +325,7 @@ export async function getPatientDetails(
 
   let currentAppointmentInvoice: AppointmentInvoiceSummary | null = null;
   if (currentAppt) {
-    const activeInvoice = await prisma.invoices.findFirst({
+    const activeInvoice = await db.invoices.findFirst({
       where: {
         clinic_id: tenant.clinicId,
         appointment_id: currentAppt.id,
@@ -434,6 +437,7 @@ export async function createEncounter(
   },
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized");
@@ -445,7 +449,7 @@ export async function createEncounter(
   }
   const input = parsed.data;
 
-  const appointment = await prisma.appointments.findFirst({
+  const appointment = await db.appointments.findFirst({
     where: {
       id: input.appointment_id,
       clinic_id: tenant.clinicId,
@@ -471,7 +475,7 @@ export async function createEncounter(
     );
   }
 
-  const encounter = await prisma.encounters.create({
+  const encounter = await db.encounters.create({
     data: {
       clinic_id: tenant.clinicId,
       branch_id: appointment.branch_id ?? tenant.branchId,
@@ -484,7 +488,7 @@ export async function createEncounter(
     },
   });
 
-  await prisma.appointments.update({
+  await db.appointments.update({
     where: { id: appointment.id },
     data: { status: "completed" },
   });
@@ -511,6 +515,7 @@ export type CreateLabOrderInput = z.infer<typeof createLabOrderSchema>;
  */
 export async function createLabOrder(input: CreateLabOrderInput) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     return { error: "Unauthorized" };
@@ -522,7 +527,7 @@ export async function createLabOrder(input: CreateLabOrderInput) {
   }
   const data = parsed.data;
 
-  const appointment = await prisma.appointments.findFirst({
+  const appointment = await db.appointments.findFirst({
     where: {
       id: data.appointment_id,
       clinic_id: tenant.clinicId,
@@ -543,7 +548,7 @@ export async function createLabOrder(input: CreateLabOrderInput) {
     return { error: "Patient must be checked in before requesting a lab order" };
   }
 
-  const labOrder = await prisma.lab_orders.create({
+  const labOrder = await db.lab_orders.create({
     data: {
       clinic_id: tenant.clinicId,
       branch_id: appointment.branch_id ?? tenant.branchId,
@@ -569,12 +574,13 @@ export async function createLabOrder(input: CreateLabOrderInput) {
  */
 export async function getDoctorLabOrders(appointmentId?: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized");
   }
 
-  return prisma.lab_orders.findMany({
+  return db.lab_orders.findMany({
     where: appointmentId
       ? {
           clinic_id: tenant.clinicId,
@@ -635,6 +641,7 @@ export type ConfirmLabOrderInput = z.infer<typeof confirmLabOrderSchema>;
  */
 export async function confirmLabOrder(input: ConfirmLabOrderInput) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     return { error: "Unauthorized" };
@@ -646,7 +653,7 @@ export async function confirmLabOrder(input: ConfirmLabOrderInput) {
   }
   const data = parsed.data;
 
-  const labOrder = await prisma.lab_orders.findFirst({
+  const labOrder = await db.lab_orders.findFirst({
     where: {
       id: data.lab_order_id,
       clinic_id: tenant.clinicId,
@@ -672,7 +679,7 @@ export async function confirmLabOrder(input: ConfirmLabOrderInput) {
       };
     }
 
-    const updated = await prisma.lab_orders.update({
+    const updated = await db.lab_orders.update({
       where: { id: labOrder.id },
       data: {
         doctor_notes: data.doctor_notes || null,
@@ -698,7 +705,7 @@ export async function confirmLabOrder(input: ConfirmLabOrderInput) {
       };
     }
 
-    const currentAppt = await prisma.appointments.findFirst({
+    const currentAppt = await db.appointments.findFirst({
       where: {
         id: data.current_appointment_id,
         clinic_id: tenant.clinicId,
@@ -717,7 +724,7 @@ export async function confirmLabOrder(input: ConfirmLabOrderInput) {
     }
   }
 
-  const updated = await prisma.lab_orders.update({
+  const updated = await db.lab_orders.update({
     where: { id: labOrder.id },
     data: {
       status: "confirmed",
@@ -736,12 +743,13 @@ export async function confirmLabOrder(input: ConfirmLabOrderInput) {
 
 export async function getDoctorPatients(search?: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized");
   }
 
-  const patients = await prisma.patients.findMany({
+  const patients = await db.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
       deleted_at: null,
@@ -802,12 +810,13 @@ export async function getDoctorPatients(search?: string) {
  */
 export async function getDoctorReviewStats(): Promise<DoctorReviewStats> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized: Only practitioners can access this data");
   }
 
-  const result = await prisma.appointment_reviews.aggregate({
+  const result = await db.appointment_reviews.aggregate({
     where: {
       clinic_id: tenant.clinicId,
       doctor_id: tenant.profileId,
@@ -829,12 +838,13 @@ export async function getDoctorReviewStats(): Promise<DoctorReviewStats> {
  */
 export async function getDoctorReviews(limit?: number): Promise<DoctorReview[]> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!isPractitioner(tenant.role)) {
     throw new Error("Unauthorized: Only practitioners can access this data");
   }
 
-  const reviews = await prisma.appointment_reviews.findMany({
+  const reviews = await db.appointment_reviews.findMany({
     where: {
       clinic_id: tenant.clinicId,
       doctor_id: tenant.profileId,

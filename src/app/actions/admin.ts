@@ -1,7 +1,7 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
 import { requireTenantInfo } from "@/lib/auth";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { findClinicDuplicate, duplicateMessage } from "@/lib/user-creation";
@@ -27,6 +27,7 @@ import type {
 
 export async function getDashboardStats() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const clinicId = tenant.clinicId;
 
   const [
@@ -38,11 +39,11 @@ export async function getDashboardStats() {
     totalInsurances,
     recentAppointments,
   ] = await Promise.all([
-    prisma.patients.count({ where: { clinic_id: clinicId } }),
-    prisma.profiles.count({
+    db.patients.count({ where: { clinic_id: clinicId } }),
+    db.profiles.count({
       where: { tenant_id: clinicId, role: "doctor", status: "active" },
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: {
         clinic_id: clinicId,
         appointment_date: {
@@ -51,19 +52,19 @@ export async function getDashboardStats() {
         },
       },
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: { clinic_id: clinicId },
     }),
-    prisma.payments.count({
+    db.payments.count({
       where: {
         invoices: { clinic_id: clinicId },
         status: "pending",
       },
     }),
-    prisma.insurance_providers.count({
+    db.insurance_providers.count({
       where: { clinic_id: clinicId, is_active: true },
     }),
-    prisma.appointments.findMany({
+    db.appointments.findMany({
       where: { clinic_id: clinicId },
       include: {
         patients: { select: { first_name: true, last_name: true } },
@@ -98,6 +99,7 @@ export async function getPatients(
   options?: { status?: string; includeArchived?: boolean },
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patient.read");
 
   const statusFilter = options?.status;
@@ -108,7 +110,7 @@ export async function getPatients(
       ? { branch_id: tenant.branchId }
       : {};
 
-  const patients = await prisma.patients.findMany({
+  const patients = await db.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
       ...branchScope,
@@ -168,6 +170,7 @@ export async function createPatient(
 ): Promise<CreatePatientResult> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patient.create");
 
     const parsed = createPatientSchema.safeParse(data);
@@ -184,6 +187,7 @@ export async function createPatient(
       clinicId: tenant.clinicId,
       email: input.email,
       phone: input.phone,
+      db,
     });
     if (duplicate) {
       return { error: duplicateMessage(duplicate) };
@@ -191,7 +195,7 @@ export async function createPatient(
 
     const displayAddress = buildDisplayAddress(input);
 
-    const patient = await prisma.patients.create({
+    const patient = await db.patients.create({
       data: {
         clinic_id: tenant.clinicId,
         branch_id: tenant.branchId,
@@ -254,6 +258,7 @@ export async function createPatient(
 
     await logClinicalAudit({
       clinicId: tenant.clinicId,
+      schemaName: tenant.schemaName,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
       action: "patient.created",
@@ -291,9 +296,10 @@ export async function updatePatient(
   },
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patient.update");
 
-  const patient = await prisma.patients.update({
+  const patient = await db.patients.update({
     where: { id, clinic_id: tenant.clinicId },
     data: {
       first_name: data.first_name,
@@ -315,8 +321,9 @@ export async function updatePatient(
 
 export async function getDoctors() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  return prisma.profiles.findMany({
+  return db.profiles.findMany({
     where: {
       tenant_id: tenant.clinicId,
       OR: [{ role: { in: ["doctor", "owner"] } }, { is_owner: true }],
@@ -330,6 +337,7 @@ export async function getAppointments(filters?: {
   date?: string;
 }) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   const where: Record<string, unknown> = { clinic_id: tenant.clinicId };
 
@@ -345,7 +353,7 @@ export async function getAppointments(filters?: {
     };
   }
 
-  return prisma.appointments.findMany({
+  return db.appointments.findMany({
     where,
     include: {
       patients: { select: { first_name: true, last_name: true, phone: true } },
@@ -363,9 +371,10 @@ export async function createAppointment(data: {
   notes?: string;
 }) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.manage");
 
-  const appointment = await createAppointmentForScope(tenant, data);
+  const appointment = await createAppointmentForScope(tenant, data, db);
 
   revalidatePath("/admin/appointments");
   return appointment;
@@ -373,9 +382,10 @@ export async function createAppointment(data: {
 
 export async function updateAppointmentStatus(id: string, status: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.manage");
 
-  const appointment = await prisma.appointments.update({
+  const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },
     data: {
       status: status as
@@ -404,8 +414,9 @@ function toNumberOrNull(
 
 export async function getInvoices(): Promise<InvoiceListRow[]> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const invoices = await prisma.invoices.findMany({
+  const invoices = await db.invoices.findMany({
     where: { clinic_id: tenant.clinicId },
     include: {
       creator: {
@@ -535,6 +546,7 @@ export async function searchPatients(
   options?: { activeOnly?: boolean },
 ) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
   if (!query || query.length < 2) return [];
 
@@ -542,7 +554,7 @@ export async function searchPatients(
     ? ACTIVE_PATIENT_WHERE
     : NON_ARCHIVED_PATIENT_WHERE;
 
-  return prisma.patients.findMany({
+  return db.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
       ...statusFilter,
@@ -569,9 +581,10 @@ export async function registerPatientAndCreateAppointment(
 ) {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("appointment.manage");
 
-    const result = await registerPatientWithAppointmentForScope(tenant, data);
+    const result = await registerPatientWithAppointmentForScope(tenant, data, db);
     if ("success" in result) {
       revalidatePath("/admin/appointments");
       revalidatePath("/admin/patients");

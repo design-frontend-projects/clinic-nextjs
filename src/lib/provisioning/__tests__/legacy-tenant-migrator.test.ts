@@ -46,6 +46,11 @@ describe("legacy-tenant-migrator", () => {
     expect(sql).not.toContain("session_replication_role");
     expect(sql).not.toMatch(/\bDELETE\s+FROM\s+public\b/i);
     expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+    expect(sql).not.toContain('c."subscription_plan"');
+    expect(sql).not.toContain('c."request_ref"');
+    expect(sql).not.toContain('c."reviewed_by"');
+    expect(sql).not.toContain('c."reviewed_at"');
+    expect(sql).not.toContain('c."rejection_reason"');
   });
 
   it("covers all required operational and RBAC tables in dependency order", () => {

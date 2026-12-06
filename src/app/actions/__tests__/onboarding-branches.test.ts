@@ -9,6 +9,22 @@ const PLAN_ID = "66666666-6666-4666-8666-666666666666";
 
 const cookieSetMock = vi.hoisted(() => vi.fn());
 
+const prismaCoreMock = vi.hoisted(() => ({
+  tenants: {
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+  },
+  subscription_plans: {
+    findFirst: vi.fn(),
+  },
+  tenant_subscriptions: {
+    create: vi.fn(),
+  },
+  tenant_subscription_history: {
+    create: vi.fn(),
+  },
+}));
+
 const prismaMock = vi.hoisted(() => {
   const tx = {
     branches: {
@@ -44,14 +60,6 @@ const prismaMock = vi.hoisted(() => {
       findUnique: vi.fn(),
       upsert: vi.fn(),
     },
-    subscription_plans: {
-      findFirst: vi.fn(),
-      create: vi.fn(),
-    },
-    tenant_subscriptions: {
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-    },
     specialties: {
       findMany: vi.fn(),
     },
@@ -63,6 +71,7 @@ const prismaMock = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/db/core-prisma", () => ({ prismaCore: prismaCoreMock }));
 vi.mock("@/lib/auth", () => ({ getSupabaseSession: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ set: cookieSetMock })),
@@ -150,12 +159,14 @@ describe("getOnboardingProgress (reordered flow)", () => {
       registration_number: null,
       email: null,
       phone: null,
-      subscription_plan: "pro",
       is_primary: true,
       onboarding_completed_at: null,
       clinic_branches: [{ branch_id: BRANCH_1, is_primary: true }],
     });
     prismaMock.doctor_specialties.findMany.mockResolvedValue([]);
+    prismaCoreMock.tenants.findFirst.mockResolvedValue({
+      subscription: { plan: { name: "Pro", price: 99 } },
+    });
 
     const res = await getOnboardingProgress();
     expect(res).toMatchObject({
@@ -262,38 +273,62 @@ describe("saveClinicStep & saveSpecialtiesStep", () => {
       id: CLINIC_ID,
       name: "Acme Clinic",
     });
-    prismaMock.subscription_plans.findFirst.mockResolvedValue({
+    prismaCoreMock.tenants.findFirst.mockResolvedValueOnce({
+      id: CLINIC_ID,
+      status: "active",
+      subscription: null,
+    });
+    prismaCoreMock.subscription_plans.findFirst.mockResolvedValueOnce({
       id: PLAN_ID,
       name: "Pro",
       billing_period: "monthly",
       price: 99,
-    });
-    prismaMock.tenant_subscriptions.findUnique.mockResolvedValue({
-      id: "sub-1",
-      tenant_id: AUTH_ID,
-      plan_id: PLAN_ID,
-      plan: {
-        id: PLAN_ID,
-        name: "Pro",
-        billing_period: "monthly",
-        price: 99,
-        currency: "USD",
-      },
-      start_date: new Date("2026-06-01T00:00:00Z"),
-      end_date: new Date("2026-07-01T00:00:00Z"),
-      renewal_date: new Date("2026-07-01T00:00:00Z"),
-      activated_at: null,
-      grace_period_days: 7,
-      status: "active",
-      billing_cycle: "monthly",
-      price: 99,
-      discount: null,
       currency: "USD",
-      payment_status: "pending",
-      payment_reference: null,
-      notes: null,
-      created_at: new Date("2026-06-01T00:00:00Z"),
-      updated_at: new Date("2026-06-01T00:00:00Z"),
+      default_grace_days: 7,
+    });
+    prismaCoreMock.tenant_subscriptions.create.mockResolvedValueOnce({
+      id: "sub-1",
+    });
+    prismaCoreMock.tenants.findUnique.mockResolvedValueOnce({
+      id: CLINIC_ID,
+      owner_user_id: "core-owner-1",
+      status: "active",
+      owner: {
+        id: "core-owner-1",
+        auth_user_id: AUTH_ID,
+        email: "owner@test.io",
+        full_name: "Dr. Owner",
+        phone: null,
+        status: "active",
+        created_at: new Date("2026-06-01T00:00:00Z"),
+      },
+      subscription: {
+        id: "sub-1",
+        tenant_id: CLINIC_ID,
+        plan_id: PLAN_ID,
+        plan: {
+          id: PLAN_ID,
+          name: "Pro",
+          billing_period: "monthly",
+          price: 99,
+          currency: "USD",
+        },
+        start_date: new Date("2026-06-01T00:00:00Z"),
+        end_date: new Date("2026-07-01T00:00:00Z"),
+        renewal_date: new Date("2026-07-01T00:00:00Z"),
+        activated_at: null,
+        grace_period_days: 7,
+        status: "active",
+        billing_cycle: "monthly",
+        price: 99,
+        discount_amount: null,
+        currency: "USD",
+        payment_status: "pending",
+        payment_reference: null,
+        notes: null,
+        created_at: new Date("2026-06-01T00:00:00Z"),
+        updated_at: new Date("2026-06-01T00:00:00Z"),
+      },
     });
 
     const res = await saveClinicStep(
@@ -310,7 +345,7 @@ describe("saveClinicStep & saveSpecialtiesStep", () => {
       clinicId: CLINIC_ID,
       subscription: {
         id: "sub-1",
-        tenant_id: AUTH_ID,
+        tenant_id: CLINIC_ID,
         plan_id: PLAN_ID,
       },
       profile: {
@@ -318,10 +353,12 @@ describe("saveClinicStep & saveSpecialtiesStep", () => {
         auth_user_id: AUTH_ID,
       },
     });
-    expect(prismaMock.tenant_subscriptions.upsert).toHaveBeenCalledWith(
+    expect(prismaCoreMock.tenant_subscriptions.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { tenant_id: AUTH_ID },
-        create: expect.objectContaining({ tenant_id: AUTH_ID }),
+        data: expect.objectContaining({
+          tenant_id: CLINIC_ID,
+          plan_id: PLAN_ID,
+        }),
       }),
     );
     expect(prismaMock._tx.clinic_branches.upsert).toHaveBeenCalledTimes(2);

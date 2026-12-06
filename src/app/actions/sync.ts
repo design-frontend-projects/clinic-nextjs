@@ -1,6 +1,7 @@
 "use server";
 
 import { requireTenantInfo } from "@/lib/auth";
+import { getTenantDbBase } from "@/lib/db/tenant-context";
 import { COLLECTION_BY_NAME } from "@/lib/offline/collection-registry";
 import {
   pullChangesForClinic,
@@ -28,7 +29,13 @@ export async function pullChanges(
 ): Promise<PullResult> {
   const spec = specOrThrow(collection);
   const tenant = await requireTenantInfo();
-  return pullChangesForClinic(spec, tenant.clinicId, checkpoint, batchSize);
+  return pullChangesForClinic(
+    spec,
+    tenant.clinicId,
+    checkpoint,
+    batchSize,
+    getTenantDbBase(tenant.schemaName),
+  );
 }
 
 /**
@@ -46,5 +53,6 @@ export async function pushChanges(
     tenant.clinicId,
     tenant.branchId ?? null,
     rows,
+    getTenantDbBase(tenant.schemaName),
   );
 }

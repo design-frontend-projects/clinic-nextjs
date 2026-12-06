@@ -2,6 +2,8 @@ import { getLocale } from "next-intl/server";
 import { Metadata } from "next";
 import { redirect } from "@/i18n/routing";
 import { getSupabaseSession } from "@/lib/auth";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { getTenantDb } from "@/lib/db/tenant-context";
 import { loadCoreUserByAuthId } from "@/lib/platform-admin";
 import {
   canRunClinicOnboarding,
@@ -46,9 +48,22 @@ export default async function OnboardingPage({
     return redirect({ href: "/app-owner", locale });
   }
 
-  const { prisma } = await import("@/lib/prisma");
+  let schemaName: string | null = null;
+  if (coreUser) {
+    const owned = await prismaCore.tenants.findFirst({
+      where: { owner_user_id: coreUser.id },
+      orderBy: { created_at: "asc" },
+      select: {
+        schema_name: true,
+        registration: { select: { schema_name: true } },
+      },
+    });
+    schemaName = owned?.registration?.schema_name ?? owned?.schema_name ?? null;
+  }
+
+  const db = getTenantDb(schemaName);
   const [profile, primaryClinic] = await Promise.all([
-    prisma.profiles.findUnique({
+    db.profiles.findUnique({
       where: { auth_user_id: session.user.id },
       select: {
         id: true,
@@ -68,7 +83,7 @@ export default async function OnboardingPage({
         },
       },
     }),
-    prisma.clinics.findFirst({
+    db.clinics.findFirst({
       where: { auth_user_id: session.user.id, is_primary: true },
       select: { onboarding_completed_at: true },
     }),

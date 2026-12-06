@@ -3,6 +3,7 @@
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import { requireAuthenticatedTenant } from "@/lib/auth";
 import { assertSessionConnected, sendText, toChatId } from "@/lib/whatsapp/waha-client";
 import { WahaError, toActionError, toHumanMessage } from "@/lib/errors";
@@ -65,6 +66,7 @@ function renderTemplate(body: string, vars: Record<string, string>): string {
 async function resolveRecipients(
   input: SendWhatsAppData,
   sender: Sender,
+  db: TenantDbClient,
 ): Promise<Recipient[] | { error: string }> {
   const clinicId = sender.clinicId;
 
@@ -73,7 +75,7 @@ async function resolveRecipients(
 
     if (role === "patient") {
       if (!clinicId) return { error: "No clinic context for patient recipients." };
-      const rows = await prisma.patients.findMany({
+      const rows = await db.patients.findMany({
         where: { clinic_id: clinicId, phone: { not: null } },
         select: { id: true, first_name: true, last_name: true, phone: true },
         take: 500,
@@ -104,7 +106,7 @@ async function resolveRecipients(
 
     // doctor / staff / pharmacist — tenant members.
     if (!clinicId) return { error: "No clinic context for these recipients." };
-    const rows = await prisma.profiles.findMany({
+    const rows = await db.profiles.findMany({
       where: { tenant_id: clinicId, role, phone: { not: null } },
       select: { id: true, full_name: true, phone: true, role: true },
       take: 500,
@@ -123,7 +125,7 @@ async function resolveRecipients(
 
   if ((input.targetPatientIds?.length ?? 0) > 0) {
     if (!clinicId) return { error: "No clinic context for patient recipients." };
-    const patients = await prisma.patients.findMany({
+    const patients = await db.patients.findMany({
       where: { id: { in: input.targetPatientIds! }, clinic_id: clinicId },
       select: { id: true, first_name: true, last_name: true, phone: true },
     });
@@ -139,16 +141,29 @@ async function resolveRecipients(
   }
 
   if ((input.targetProfileIds?.length ?? 0) > 0) {
-    const profiles = await prisma.profiles.findMany({
-      where: {
-        id: { in: input.targetProfileIds! },
-        // app_owner is cross-tenant; tenant members must match the sender's clinic.
-        OR: [
-          { role: "app_owner" },
-          ...(clinicId ? [{ tenant_id: clinicId }] : []),
-        ],
-      },
-      select: { id: true, full_name: true, phone: true, role: true },
+    const [tenantProfiles, appOwnerProfiles] = await Promise.all([
+      clinicId
+        ? db.profiles.findMany({
+            where: {
+              id: { in: input.targetProfileIds! },
+              tenant_id: clinicId,
+            },
+            select: { id: true, full_name: true, phone: true, role: true },
+          })
+        : Promise.resolve([]),
+      prisma.profiles.findMany({
+        where: {
+          id: { in: input.targetProfileIds! },
+          role: "app_owner",
+        },
+        select: { id: true, full_name: true, phone: true, role: true },
+      }),
+    ]);
+    const seenIds = new Set<string>();
+    const profiles = [...tenantProfiles, ...appOwnerProfiles].filter((p) => {
+      if (seenIds.has(p.id)) return false;
+      seenIds.add(p.id);
+      return true;
     });
     recipients.push(
       ...profiles.map((r) => ({
@@ -166,9 +181,12 @@ async function resolveRecipients(
 }
 
 /** Reject if the sender has exceeded the per-minute send cap. */
-async function isRateLimited(senderId: string): Promise<boolean> {
+async function isRateLimited(
+  senderId: string,
+  db: TenantDbClient,
+): Promise<boolean> {
   const cutoff = new Date(Date.now() - 60_000);
-  const recentGroups = await prisma.whatsapp_messages.groupBy({
+  const recentGroups = await db.whatsapp_messages.groupBy({
     by: ["group_id"],
     where: { sender_id: senderId, created_at: { gt: cutoff } },
   });
@@ -193,8 +211,9 @@ export async function sendWhatsAppMessage(
     if (!SENDER_ROLES.has(sender.role)) {
       return { error: "You are not allowed to send WhatsApp messages." };
     }
+    const db = getTenantDb(sender.schemaName);
 
-    if (await isRateLimited(sender.profileId)) {
+    if (await isRateLimited(sender.profileId, db)) {
       return { error: "You're sending too fast. Please wait a moment and try again." };
     }
 
@@ -202,7 +221,7 @@ export async function sendWhatsAppMessage(
     let templateBody: string | null = null;
     let templateKey: string | null = null;
     if (parsed.data.templateId) {
-      const template = await prisma.whatsapp_templates.findFirst({
+      const template = await db.whatsapp_templates.findFirst({
         where: {
           id: parsed.data.templateId,
           tenant_id: sender.clinicId ?? undefined,
@@ -215,7 +234,7 @@ export async function sendWhatsAppMessage(
       templateKey = template.key;
     }
 
-    const recipients = await resolveRecipients(parsed.data, sender);
+    const recipients = await resolveRecipients(parsed.data, sender, db);
     if ("error" in recipients) return recipients;
 
     // Fail fast with a single clear error if WhatsApp isn't linked / reachable.
@@ -269,7 +288,7 @@ export async function sendWhatsAppMessage(
 
     const rows = results.flatMap((x) => (x.status === "fulfilled" ? [x.value] : []));
 
-    await prisma.whatsapp_messages.createMany({
+    await db.whatsapp_messages.createMany({
       data: rows.map((row) => ({
         tenant_id: sender.clinicId,
         group_id: groupId,
@@ -305,7 +324,8 @@ export async function getWhatsAppTemplates(): Promise<WhatsAppTemplate[]> {
   try {
     const sender = await requireAuthenticatedTenant();
     if (!sender.clinicId) return [];
-    const rows = await prisma.whatsapp_templates.findMany({
+    const db = getTenantDb(sender.schemaName);
+    const rows = await db.whatsapp_templates.findMany({
       where: { tenant_id: sender.clinicId, is_active: true },
       select: { id: true, key: true, name: true, body_en: true, body_ar: true, variables: true },
       orderBy: { name: "asc" },
@@ -332,11 +352,12 @@ export async function getWhatsAppRecipientCandidates(
   try {
     const sender = await requireAuthenticatedTenant();
     if (!SENDER_ROLES.has(sender.role)) return [];
+    const db = getTenantDb(sender.schemaName);
     const term = search?.trim();
 
     if (role === "patient") {
       if (!sender.clinicId) return [];
-      const rows = await prisma.patients.findMany({
+      const rows = await db.patients.findMany({
         where: {
           clinic_id: sender.clinicId,
           ...(term
@@ -364,7 +385,8 @@ export async function getWhatsAppRecipientCandidates(
     const isProfileRole = PROFILE_TARGET_ROLES.has(role) || role === "app_owner";
     if (!isProfileRole) return [];
 
-    const rows = await prisma.profiles.findMany({
+    const profileDb = role === "app_owner" ? prisma : db;
+    const rows = await profileDb.profiles.findMany({
       where: {
         ...(role === "app_owner"
           ? { role: "app_owner" }
@@ -398,10 +420,11 @@ export async function getSentWhatsAppMessages(
     const { page, pageSize } = parsed.data;
 
     const sender = await requireAuthenticatedTenant();
+    const db = getTenantDb(sender.schemaName);
     const where = { sender_id: sender.profileId };
 
     const [rows, total] = await Promise.all([
-      prisma.whatsapp_messages.findMany({
+      db.whatsapp_messages.findMany({
         where,
         orderBy: { created_at: "desc" },
         skip: (page - 1) * pageSize,
@@ -417,7 +440,7 @@ export async function getSentWhatsAppMessages(
           created_at: true,
         },
       }),
-      prisma.whatsapp_messages.count({ where }),
+      db.whatsapp_messages.count({ where }),
     ]);
 
     return {

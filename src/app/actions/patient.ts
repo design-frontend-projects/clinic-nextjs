@@ -1,6 +1,6 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, syncCoreTenantMembership } from "@/lib/db/tenant-context";
 import { requireTenantInfo, getTenantInfo } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { hasPermission as rbacHasPermission } from "@/lib/rbac";
@@ -210,8 +210,9 @@ function revalidatePatientRoutes(patientId?: string): void {
 /** The patient's own profile + patient record. */
 export async function getMyPatientRecord() {
   const { tenant, patient } = await requireCurrentPatient();
+  const db = getTenantDb(tenant.schemaName);
 
-  const profile = await prisma.profiles.findUnique({
+  const profile = await db.profiles.findUnique({
     where: { id: tenant.profileId },
     select: { id: true, full_name: true, email: true, phone: true, role: true },
   });
@@ -222,8 +223,9 @@ export async function getMyPatientRecord() {
 /** Upcoming appointments for the logged-in patient (today onward). */
 export async function getMyUpcomingAppointments() {
   const { tenant, patient } = await requireCurrentPatient();
+  const db = getTenantDb(tenant.schemaName);
 
-  return prisma.appointments.findMany({
+  return db.appointments.findMany({
     where: {
       clinic_id: tenant.clinicId,
       patient_id: patient.id,
@@ -239,15 +241,16 @@ export async function getMyUpcomingAppointments() {
 /** Visit history: past encounters + past appointments for the patient. */
 export async function getMyVisitHistory() {
   const { tenant, patient } = await requireCurrentPatient();
+  const db = getTenantDb(tenant.schemaName);
 
   const [encounters, pastAppointments] = await Promise.all([
-    prisma.encounters.findMany({
+    db.encounters.findMany({
       where: { clinic_id: tenant.clinicId, patient_id: patient.id },
       include: { profiles: { select: { full_name: true, specialty: true } } },
       orderBy: { encounter_date: "desc" },
       take: 100,
     }),
-    prisma.appointments.findMany({
+    db.appointments.findMany({
       where: {
         clinic_id: tenant.clinicId,
         patient_id: patient.id,
@@ -270,9 +273,10 @@ export async function getMyVisitHistory() {
 export async function invitePatientToPortal(patientId: string) {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patient.update");
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
     });
 
@@ -287,6 +291,7 @@ export async function invitePatientToPortal(patientId: string) {
     // Block duplicates within the clinic (another profile/patient with this
     // email or phone), excluding this patient's own record.
     const duplicate = await findClinicDuplicate({
+      ...(tenant.schemaName ? { db } : {}),
       clinicId: tenant.clinicId,
       email: patient.email,
       phone: patient.phone,
@@ -318,8 +323,9 @@ export async function invitePatientToPortal(patientId: string) {
       };
     }
 
+    let createdProfileId: string | null = null;
     try {
-      await prisma.$transaction(async (tx) => {
+      await db.$transaction(async (tx) => {
         const profile = await tx.profiles.upsert({
           where: { auth_user_id: account.user.id },
           update: {
@@ -344,12 +350,26 @@ export async function invitePatientToPortal(patientId: string) {
             is_profile_completed: false,
           },
         });
+        createdProfileId = profile.id;
 
         await tx.patients.update({
           where: { id: patient.id },
           data: { profile_id: profile.id },
         });
       });
+
+      if (tenant.coreTenantId && createdProfileId) {
+        await syncCoreTenantMembership({
+          authUserId: account.user.id,
+          email: patient.email,
+          fullName: fullName || null,
+          phone: patient.phone ?? null,
+          coreTenantId: tenant.coreTenantId,
+          tenantProfileId: createdProfileId,
+          role: "patient",
+          status: "active",
+        });
+      }
     } catch (dbError) {
       console.error("Portal invite failed, rolling back auth user:", dbError);
       await rollbackAuthUser(account.user.id);
@@ -357,6 +377,7 @@ export async function invitePatientToPortal(patientId: string) {
     }
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -398,12 +419,13 @@ function isPatientPasswordManager(
 
 async function requirePatientPasswordManager() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   if (!isPatientPasswordManager(tenant)) {
     throw new Error(
       "Forbidden: only owners and doctors can manage patient passwords.",
     );
   }
-  return tenant;
+  return { tenant, db };
 }
 
 /** Client hint for whether the current user can reset/set patient passwords. */
@@ -460,6 +482,7 @@ export async function searchPatients(
   filters?: PatientSearchFilters,
 ): Promise<PatientSearchResult> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patients.view");
 
   const parsed = patientSearchFiltersSchema.safeParse(filters ?? {});
@@ -530,13 +553,13 @@ export async function searchPatients(
   };
 
   const [rows, total] = await Promise.all([
-    prisma.patients.findMany({
+    db.patients.findMany({
       where,
       orderBy: { created_at: "desc" },
       skip,
       take: pageSize,
     }),
-    prisma.patients.count({ where }),
+    db.patients.count({ where }),
   ]);
 
   return {
@@ -556,6 +579,7 @@ export async function getPatient(
 ): Promise<PatientRow | null> {
   if (!isValidUuid(patientId)) return null;
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patients.view");
 
   const [canViewIdentifiers, canViewSensitive, canViewAllBranches] =
@@ -565,7 +589,7 @@ export async function getPatient(
       safeCheckPermission("patients.view_all_branches"),
     ]);
 
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: {
       id: patientId,
       clinic_id: tenant.clinicId,
@@ -579,6 +603,7 @@ export async function getPatient(
 
   if (canViewSensitive) {
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -603,9 +628,10 @@ export async function getPatientHistory(patientId: string) {
     throw new Error("Invalid patient ID.");
   }
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patients.view");
 
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { id: patientId, clinic_id: tenant.clinicId },
     select: { id: true },
   });
@@ -615,19 +641,19 @@ export async function getPatientHistory(patientId: string) {
 
   const [appointments, encounters, prescriptions, labOrders, auditLogs] =
     await Promise.all([
-      prisma.appointments.findMany({
+      db.appointments.findMany({
         where: { clinic_id: tenant.clinicId, patient_id: patientId },
         include: { profiles: { select: { full_name: true, specialty: true } } },
         orderBy: { appointment_date: "desc" },
         take: 100,
       }),
-      prisma.encounters.findMany({
+      db.encounters.findMany({
         where: { clinic_id: tenant.clinicId, patient_id: patientId },
         include: { profiles: { select: { full_name: true, specialty: true } } },
         orderBy: { encounter_date: "desc" },
         take: 100,
       }),
-      prisma.prescriptions.findMany({
+      db.prescriptions.findMany({
         where: { clinic_id: tenant.clinicId, patient_id: patientId },
         include: {
           prescription_items: true,
@@ -636,14 +662,14 @@ export async function getPatientHistory(patientId: string) {
         orderBy: { issued_at: "desc" },
         take: 100,
       }),
-      prisma.lab_orders.findMany({
+      db.lab_orders.findMany({
         where: { clinic_id: tenant.clinicId, patient_id: patientId },
         include: { lab_results: true },
         orderBy: { created_at: "desc" },
         take: 100,
       }),
-      prisma.audit_logs?.findMany
-        ? prisma.audit_logs.findMany({
+      db.audit_logs?.findMany
+        ? db.audit_logs.findMany({
             where: {
               tenant_id: tenant.clinicId,
               entity_type: "patient",
@@ -672,6 +698,7 @@ export async function updatePatientRecord(
     }
 
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.update");
 
     const parsed = updatePatientSchema.safeParse(input);
@@ -707,7 +734,7 @@ export async function updatePatientRecord(
       }
     }
 
-    const existing = await prisma.patients.findFirst({
+    const existing = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
     });
     if (!existing) {
@@ -744,6 +771,7 @@ export async function updatePatientRecord(
 
     if (emailToCheck || phoneToCheck) {
       const duplicate = await findClinicDuplicate({
+        ...(tenant.schemaName ? { db } : {}),
         clinicId: tenant.clinicId,
         email: emailToCheck,
         phone: phoneToCheck,
@@ -896,7 +924,7 @@ export async function updatePatientRecord(
 
     const updated =
       existing.profile_id && Object.keys(profileUpdatePayload).length > 0
-        ? await prisma.$transaction(async (tx) => {
+        ? await db.$transaction(async (tx) => {
             const updatedPatient = await tx.patients.update({
               where: { id: existing.id },
               data: updatePayload,
@@ -907,12 +935,13 @@ export async function updatePatientRecord(
             });
             return updatedPatient;
           })
-        : await prisma.patients.update({
+        : await db.patients.update({
             where: { id: existing.id },
             data: updatePayload,
           });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -961,9 +990,10 @@ export async function archivePatient(
       return { error: "Invalid patient ID." };
     }
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.archive");
 
-    const existing = await prisma.patients.findFirst({
+    const existing = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
     });
     if (!existing) {
@@ -973,7 +1003,7 @@ export async function archivePatient(
       return { error: "Patient is already archived." };
     }
 
-    const updated = await prisma.patients.update({
+    const updated = await db.patients.update({
       where: { id: existing.id },
       data: {
         status: "archived",
@@ -983,6 +1013,7 @@ export async function archivePatient(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1012,16 +1043,17 @@ export async function restorePatient(
       return { error: "Invalid patient ID." };
     }
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.restore");
 
-    const existing = await prisma.patients.findFirst({
+    const existing = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
     });
     if (!existing) {
       return { error: "Patient not found." };
     }
 
-    const updated = await prisma.patients.update({
+    const updated = await db.patients.update({
       where: { id: existing.id },
       data: {
         status: "active",
@@ -1032,6 +1064,7 @@ export async function restorePatient(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1063,6 +1096,7 @@ export async function addPatientAllergy(
   try {
     if (!isValidUuid(patientId)) return { error: "Invalid patient ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_allergies");
 
     const parsed = patientAllergySchema.safeParse(input);
@@ -1072,13 +1106,13 @@ export async function addPatientAllergy(
       };
     }
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
       select: { id: true },
     });
     if (!patient) return { error: "Patient not found." };
 
-    const row = await prisma.patient_allergies.create({
+    const row = await db.patient_allergies.create({
       data: {
         clinic_id: tenant.clinicId,
         patient_id: patient.id,
@@ -1096,6 +1130,7 @@ export async function addPatientAllergy(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1143,6 +1178,7 @@ export async function updatePatientAllergy(
   try {
     if (!isValidUuid(allergyId)) return { error: "Invalid allergy ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_allergies");
 
     const parsed = patientAllergySchema.partial().safeParse(input);
@@ -1152,13 +1188,13 @@ export async function updatePatientAllergy(
       };
     }
 
-    const existing = await prisma.patient_allergies.findFirst({
+    const existing = await db.patient_allergies.findFirst({
       where: { id: allergyId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Allergy record not found." };
 
     const d = parsed.data;
-    const row = await prisma.patient_allergies.update({
+    const row = await db.patient_allergies.update({
       where: { id: existing.id },
       data: {
         ...(d.allergen !== undefined ? { allergen: d.allergen } : {}),
@@ -1178,6 +1214,7 @@ export async function updatePatientAllergy(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1229,19 +1266,21 @@ export async function removePatientAllergy(
   try {
     if (!isValidUuid(allergyId)) return { error: "Invalid allergy ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_allergies");
 
-    const existing = await prisma.patient_allergies.findFirst({
+    const existing = await db.patient_allergies.findFirst({
       where: { id: allergyId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Allergy record not found." };
 
-    await prisma.patient_allergies.update({
+    await db.patient_allergies.update({
       where: { id: existing.id },
       data: { deleted_at: new Date() },
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1272,6 +1311,7 @@ export async function addPatientCondition(
   try {
     if (!isValidUuid(patientId)) return { error: "Invalid patient ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_conditions");
 
     const parsed = patientConditionSchema.safeParse(input);
@@ -1281,13 +1321,13 @@ export async function addPatientCondition(
       };
     }
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
       select: { id: true },
     });
     if (!patient) return { error: "Patient not found." };
 
-    const row = await prisma.patient_conditions.create({
+    const row = await db.patient_conditions.create({
       data: {
         clinic_id: tenant.clinicId,
         patient_id: patient.id,
@@ -1310,6 +1350,7 @@ export async function addPatientCondition(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1365,6 +1406,7 @@ export async function updatePatientCondition(
   try {
     if (!isValidUuid(conditionId)) return { error: "Invalid condition ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_conditions");
 
     const parsed = patientConditionSchema.safeParse(input);
@@ -1374,13 +1416,13 @@ export async function updatePatientCondition(
       };
     }
 
-    const existing = await prisma.patient_conditions.findFirst({
+    const existing = await db.patient_conditions.findFirst({
       where: { id: conditionId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Condition record not found." };
 
     const d = parsed.data;
-    const row = await prisma.patient_conditions.update({
+    const row = await db.patient_conditions.update({
       where: { id: existing.id },
       data: {
         code: d.code || null,
@@ -1397,6 +1439,7 @@ export async function updatePatientCondition(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1451,19 +1494,21 @@ export async function removePatientCondition(
   try {
     if (!isValidUuid(conditionId)) return { error: "Invalid condition ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_conditions");
 
-    const existing = await prisma.patient_conditions.findFirst({
+    const existing = await db.patient_conditions.findFirst({
       where: { id: conditionId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Condition record not found." };
 
-    await prisma.patient_conditions.update({
+    await db.patient_conditions.update({
       where: { id: existing.id },
       data: { deleted_at: new Date() },
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1494,6 +1539,7 @@ export async function addPatientGuardian(
   try {
     if (!isValidUuid(patientId)) return { error: "Invalid patient ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_guardians");
 
     const parsed = patientGuardianSchema.safeParse(input);
@@ -1503,13 +1549,13 @@ export async function addPatientGuardian(
       };
     }
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
       select: { id: true },
     });
     if (!patient) return { error: "Patient not found." };
 
-    const row = await prisma.$transaction(async (tx) => {
+    const row = await db.$transaction(async (tx) => {
       if (parsed.data.is_primary) {
         await tx.patient_guardians.updateMany({
           where: { clinic_id: tenant.clinicId, patient_id: patient.id },
@@ -1537,6 +1583,7 @@ export async function addPatientGuardian(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1590,6 +1637,7 @@ export async function updatePatientGuardian(
   try {
     if (!isValidUuid(guardianId)) return { error: "Invalid guardian ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_guardians");
 
     const parsed = patientGuardianSchema.partial().safeParse(input);
@@ -1599,13 +1647,13 @@ export async function updatePatientGuardian(
       };
     }
 
-    const existing = await prisma.patient_guardians.findFirst({
+    const existing = await db.patient_guardians.findFirst({
       where: { id: guardianId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Guardian record not found." };
 
     const d = parsed.data;
-    const row = await prisma.$transaction(async (tx) => {
+    const row = await db.$transaction(async (tx) => {
       if (d.is_primary) {
         await tx.patient_guardians.updateMany({
           where: {
@@ -1645,6 +1693,7 @@ export async function updatePatientGuardian(
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1691,19 +1740,21 @@ export async function removePatientGuardian(
   try {
     if (!isValidUuid(guardianId)) return { error: "Invalid guardian ID." };
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     await requirePermission("patients.manage_guardians");
 
-    const existing = await prisma.patient_guardians.findFirst({
+    const existing = await db.patient_guardians.findFirst({
       where: { id: guardianId, clinic_id: tenant.clinicId },
     });
     if (!existing) return { error: "Guardian record not found." };
 
-    await prisma.patient_guardians.update({
+    await db.patient_guardians.update({
       where: { id: existing.id },
       data: { deleted_at: new Date() },
     });
 
     await logClinicalAudit({
+      schemaName: tenant.schemaName,
       clinicId: tenant.clinicId,
       actorId: tenant.profileId,
       actorEmail: tenant.email,
@@ -1730,11 +1781,12 @@ export async function getPatientOverview(
   patientId: string,
 ): Promise<PatientOverview> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   await requirePermission("patient.read");
 
   const permissions = await resolvePatientPermissions();
 
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { id: patientId, clinic_id: tenant.clinicId },
     include: {
       profiles: {
@@ -1763,22 +1815,22 @@ export async function getPatientOverview(
     guardiansRows,
     auditRows,
   ] = await Promise.all([
-    prisma.appointments.findMany({
+    db.appointments.findMany({
       where: { clinic_id: tenant.clinicId, patient_id: patientId },
       include: { profiles: { select: { full_name: true } } },
       orderBy: { appointment_date: "desc" },
       take: 10,
     }),
-    prisma.encounters.findMany({
+    db.encounters.findMany({
       where: { clinic_id: tenant.clinicId, patient_id: patientId },
       include: { profiles: { select: { full_name: true } } },
       orderBy: { encounter_date: "desc" },
       take: 10,
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: { clinic_id: tenant.clinicId, patient_id: patientId },
     }),
-    prisma.encounters.count({
+    db.encounters.count({
       where: { clinic_id: tenant.clinicId, patient_id: patientId },
     }),
     (async (): Promise<string | null> => {
@@ -1792,26 +1844,26 @@ export async function getPatientOverview(
         return null;
       }
     })(),
-    prisma.patient_allergies?.findMany
-      ? prisma.patient_allergies.findMany({
+    db.patient_allergies?.findMany
+      ? db.patient_allergies.findMany({
           where: { clinic_id: tenant.clinicId, patient_id: patientId },
           orderBy: { created_at: "desc" },
         })
       : Promise.resolve([]),
-    prisma.patient_conditions?.findMany
-      ? prisma.patient_conditions.findMany({
+    db.patient_conditions?.findMany
+      ? db.patient_conditions.findMany({
           where: { clinic_id: tenant.clinicId, patient_id: patientId },
           orderBy: { created_at: "desc" },
         })
       : Promise.resolve([]),
-    prisma.patient_guardians?.findMany
-      ? prisma.patient_guardians.findMany({
+    db.patient_guardians?.findMany
+      ? db.patient_guardians.findMany({
           where: { clinic_id: tenant.clinicId, patient_id: patientId },
           orderBy: [{ is_primary: "desc" }, { created_at: "desc" }],
         })
       : Promise.resolve([]),
-    prisma.audit_logs?.findMany
-      ? prisma.audit_logs.findMany({
+    db.audit_logs?.findMany
+      ? db.audit_logs.findMany({
           where: {
             tenant_id: tenant.clinicId,
             entity_type: "patient",
@@ -1920,9 +1972,9 @@ export async function resetPatientPassword(
   patientId: string,
 ): Promise<{ success: true; tempPassword: string } | { error: string }> {
   try {
-    const tenant = await requirePatientPasswordManager();
+    const { tenant, db } = await requirePatientPasswordManager();
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
       include: {
         profiles: {
@@ -1967,7 +2019,7 @@ export async function setPatientPassword(
   input: SetPatientPasswordInput,
 ): Promise<{ success: true } | { error: string }> {
   try {
-    const tenant = await requirePatientPasswordManager();
+    const { tenant, db } = await requirePatientPasswordManager();
 
     const parsed = setPatientPasswordSchema.safeParse(input);
     if (!parsed.success) {
@@ -1976,7 +2028,7 @@ export async function setPatientPassword(
       };
     }
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: patientId, clinic_id: tenant.clinicId },
       include: {
         profiles: {

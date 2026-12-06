@@ -460,6 +460,7 @@ model tenant_registrations {
   id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenant_id               String             @unique @db.Uuid
   request_ref             String             @unique @db.VarChar(32)
+  schema_name             String?            @unique @db.VarChar(63)
   requested_plan_id       String             @db.Uuid
   specialty_id            String?            @db.Uuid
   applicant_name          String

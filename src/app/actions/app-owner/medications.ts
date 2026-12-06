@@ -1,7 +1,8 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import { requireAppOwner } from "@/lib/app-owner-auth";
 import { revalidatePath } from "next/cache";
 import {
@@ -12,16 +13,72 @@ import {
 
 const LIST_PATH = "/app-owner/medications";
 
+async function resolveClinicSchemaName(
+  clinicId: string,
+): Promise<string | null> {
+  const tenant = await prismaCore.tenants.findUnique({
+    where: { id: clinicId },
+    select: {
+      schema_name: true,
+      registration: { select: { schema_name: true } },
+    },
+  });
+  return tenant?.registration?.schema_name ?? tenant?.schema_name ?? null;
+}
+
+async function findMedicationLocation(id: string): Promise<{
+  db: TenantDbClient;
+  medication: Awaited<ReturnType<TenantDbClient["medications"]["findUnique"]>>;
+} | null> {
+  const tenants = await prismaCore.tenants.findMany({
+    where: { schema_name: { not: null } },
+    select: {
+      schema_name: true,
+      registration: { select: { schema_name: true } },
+    },
+  });
+
+  const seenSchemas = new Set<string>();
+  for (const tenant of tenants) {
+    const schemaName = tenant.registration?.schema_name ?? tenant.schema_name;
+    if (!schemaName || seenSchemas.has(schemaName)) continue;
+    seenSchemas.add(schemaName);
+    const db = getTenantDb(schemaName);
+    const medication = await db.medications.findUnique({ where: { id } });
+    if (medication) {
+      return { db, medication };
+    }
+  }
+
+  const legacyDb = getTenantDb(null);
+  const legacyMed = await legacyDb.medications.findUnique({ where: { id } });
+  if (legacyMed) {
+    return { db: legacyDb, medication: legacyMed };
+  }
+
+  return null;
+}
+
 /**
  * Clinics the owner can manage medications for (dropdown source).
  */
 export async function getManagedClinics(): Promise<ClinicOption[]> {
   await requireAppOwner();
 
-  return prisma.clinics.findMany({
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
+  const tenants = await prismaCore.tenants.findMany({
+    where: { status: "active" },
+    select: {
+      id: true,
+      tenant_name: true,
+      registration: { select: { clinic_name: true } },
+    },
+    orderBy: { tenant_name: "asc" },
   });
+
+  return tenants.map((t) => ({
+    id: t.id,
+    name: t.registration?.clinic_name || t.tenant_name,
+  }));
 }
 
 /**
@@ -30,7 +87,9 @@ export async function getManagedClinics(): Promise<ClinicOption[]> {
 export async function getMedications(clinicId: string) {
   await requireAppOwner();
 
-  const medications = await prisma.medications.findMany({
+  const schemaName = await resolveClinicSchemaName(clinicId);
+  const db = getTenantDb(schemaName);
+  const medications = await db.medications.findMany({
     where: { clinic_id: clinicId },
     orderBy: [{ is_active: "desc" }, { generic_name: "asc" }],
   });
@@ -47,12 +106,12 @@ export async function getMedications(clinicId: string) {
 export async function getMedication(id: string) {
   await requireAppOwner();
 
-  const medication = await prisma.medications.findUnique({ where: { id } });
-  if (!medication) return null;
+  const located = await findMedicationLocation(id);
+  if (!located?.medication) return null;
 
   return {
-    ...medication,
-    price: medication.price ? Number(medication.price) : null,
+    ...located.medication,
+    price: located.medication.price ? Number(located.medication.price) : null,
   };
 }
 
@@ -74,9 +133,12 @@ export async function upsertMedication(data: MedicationFormData) {
     price: price ?? null,
   };
 
+  const schemaName = await resolveClinicSchemaName(rest.clinic_id);
+  const db = getTenantDb(schemaName);
+
   try {
     if (id) {
-      const updated = await prisma.medications.update({
+      const updated = await db.medications.update({
         where: { id },
         data: writeData,
       });
@@ -90,7 +152,7 @@ export async function upsertMedication(data: MedicationFormData) {
       };
     }
 
-    const created = await prisma.medications.create({
+    const created = await db.medications.create({
       data: { id: crypto.randomUUID(), ...writeData },
     });
     revalidatePath(LIST_PATH);
@@ -121,7 +183,12 @@ export async function upsertMedication(data: MedicationFormData) {
 export async function toggleMedicationActive(id: string, isActive: boolean) {
   await requireAppOwner();
 
-  await prisma.medications.update({
+  const located = await findMedicationLocation(id);
+  if (!located) {
+    return { error: "Medication not found." };
+  }
+
+  await located.db.medications.update({
     where: { id },
     data: {
       is_active: isActive,

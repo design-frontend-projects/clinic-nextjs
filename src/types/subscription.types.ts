@@ -11,11 +11,14 @@ export const billingPeriodEnum = z.enum([
 export const planStatusEnum = z.enum(["active", "inactive", "archived"]);
 
 export const subscriptionStatusEnum = z.enum([
+  "pending_approval",
+  "trial",
   "active",
   "past_due",
+  "grace_period",
+  "expired",
   "suspended",
   "cancelled",
-  "pending_approval",
 ]);
 
 /** A feature row attached to a plan. */
@@ -33,10 +36,12 @@ const optionalLimit = z
 /** Create/update payload for a subscription plan. */
 export const subscriptionPlanSchema = z.object({
   id: z.string().uuid().optional(),
+  plan_code: z.string().trim().max(64).optional().nullable(),
   name: z.string().min(1, "Plan name is required"),
   description: z.string().optional().nullable(),
   billing_period: billingPeriodEnum,
   trial_days: z.coerce.number().int().min(0).default(14),
+  default_grace_days: z.coerce.number().int().min(0).max(365).default(7),
   price: z.coerce.number().min(0, "Price must be zero or more"),
   currency: z.string().min(1).default("USD"),
   max_users: optionalLimit,
@@ -46,6 +51,7 @@ export const subscriptionPlanSchema = z.object({
   max_appointments: optionalLimit,
   max_patients: optionalLimit,
   api_limits: optionalLimit,
+  is_public: z.boolean().default(true),
   status: planStatusEnum.default("active"),
   display_order: z.coerce.number().int().min(0).default(0),
   public_notes: z.string().optional().nullable(),
@@ -56,7 +62,29 @@ export const subscriptionPlanSchema = z.object({
 export type SubscriptionPlanFormData = z.input<typeof subscriptionPlanSchema>;
 export type SubscriptionPlanData = z.output<typeof subscriptionPlanSchema>;
 
-export const paymentStatusEnum = z.enum(["pending", "paid", "refunded"]);
+export const platformPaymentStatusEnum = z.enum([
+  "pending",
+  "succeeded",
+  "failed",
+  "refunded",
+]);
+export type PlatformPaymentStatusValue = z.infer<typeof platformPaymentStatusEnum>;
+
+export function normalizePlatformPaymentStatus(
+  value: string | null | undefined,
+): PlatformPaymentStatusValue {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (normalized === "paid" || normalized === "succeeded") return "succeeded";
+  if (normalized === "failed") return "failed";
+  if (normalized === "refunded") return "refunded";
+  return "pending";
+}
+
+export const paymentStatusEnum = z
+  .enum(["pending", "succeeded", "failed", "refunded", "paid"])
+  .transform(
+    (val): PlatformPaymentStatusValue => (val === "paid" ? "succeeded" : val),
+  );
 
 /** Assign / change a tenant's subscription plan. */
 export const tenantSubscriptionSchema = z.object({

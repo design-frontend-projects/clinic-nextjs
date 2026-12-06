@@ -58,7 +58,6 @@ model profiles {
   stock_transfers_stock_transfers_initiated_byToprofiles stock_transfers[]        @relation("stock_transfers_initiated_byToprofiles")
   user_permissions                                       user_permissions[]
   user_roles                                             user_roles[]
-  tenant_subscription                                    tenant_subscriptions?
   patient_body_charts                                    patient_body_charts[]
 
   @@index([auth_user_id])
@@ -745,13 +744,8 @@ model clinics {
   registration_number     String?
   email                   String?
   phone                   String?
-  subscription_plan       String?
   status                  ClinicStatus             @default(trial)
-  request_ref             String?                  @unique
   activated_at            DateTime?
-  reviewed_by             String?                  @db.Uuid
-  reviewed_at             DateTime?
-  rejection_reason        String?
   created_at              DateTime                 @default(now())
   updated_at              DateTime                 @default(now())
   is_primary              Boolean?                 @default(false)
@@ -1244,97 +1238,8 @@ model suppliers {
   clinics            clinics              @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
 }
 
-model subscription_plans {
-  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                 String
-  description          String?
-  billing_period       BillingPeriod
-  trial_days           Int                     @default(14)
-  price                Decimal                 @db.Decimal(10, 2)
-  currency             String                  @default("USD")
-  max_users            Int?
-  max_storage_mb       Int?
-  max_branches         Int?
-  max_doctors          Int?
-  max_appointments     Int?
-  max_patients         Int?
-  api_limits           Int?
-  status               PlanStatus              @default(active)
-  display_order        Int                     @default(0)
-  public_notes         String?
-  internal_notes       String?
-  created_at           DateTime                @default(now())
-  updated_at           DateTime                @default(now()) @updatedAt
-  deleted_at           DateTime?
-  created_by           String?                 @db.Uuid
-  updated_by           String?                 @db.Uuid
-  features             subscription_features[]
-  tenant_subscriptions tenant_subscriptions[]
-}
-
-model subscription_features {
-  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  plan_id       String             @db.Uuid
-  feature_name  String
-  is_enabled    Boolean            @default(true)
-  configuration Json?
-  plan          subscription_plans @relation(fields: [plan_id], references: [id], onDelete: Cascade)
-
-  @@unique([plan_id, feature_name])
-}
-
-model tenant_subscriptions {
-  id                String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id         String                        @unique @db.Uuid
-  plan_id           String                        @db.Uuid
-  start_date        DateTime
-  end_date          DateTime?
-  renewal_date      DateTime?
-  activated_at      DateTime?
-  grace_period_days Int                           @default(7)
-  status            SubscriptionStatus            @default(active)
-  billing_cycle     BillingPeriod
-  price             Decimal                       @db.Decimal(10, 2)
-  discount          Decimal?                      @db.Decimal(10, 2)
-  currency          String                        @default("USD")
-  payment_status    PaymentStatus                 @default(pending)
-  payment_reference String?
-  notes             String?
-  created_at        DateTime                      @default(now())
-  updated_at        DateTime                      @default(now()) @updatedAt
-  created_by        String?                       @db.Uuid
-  updated_by        String?                       @db.Uuid
-  payments          payment_records[]
-  history           tenant_subscription_history[]
-  plan              subscription_plans            @relation(fields: [plan_id], references: [id])
-  owner_profile     profiles                      @relation(fields: [tenant_id], references: [auth_user_id], onDelete: Cascade)
-}
-
-model tenant_subscription_history {
-  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_subscription_id String               @db.Uuid
-  action                 String
-  previous_data          Json?
-  new_data               Json?
-  changed_by             String               @db.Uuid
-  changed_at             DateTime             @default(now())
-  subscription           tenant_subscriptions @relation(fields: [tenant_subscription_id], references: [id], onDelete: Cascade)
-}
-
-model payment_records {
-  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_subscription_id String               @db.Uuid
-  amount                 Decimal              @db.Decimal(10, 2)
-  currency               String               @default("USD")
-  status                 PaymentStatus        @default(pending)
-  payment_date           DateTime             @default(now())
-  reference              String?
-  notes                  String?
-  subscription           tenant_subscriptions @relation(fields: [tenant_subscription_id], references: [id], onDelete: Cascade)
-}
-
 /// Global catalog of medical specialties, curated by the app owner and shared by
-/// every clinic. Not tenant-scoped (mirrors subscription_plans).
+/// every clinic. Not tenant-scoped.
 model specialties {
   id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                String                @unique
@@ -1649,26 +1554,4 @@ enum UserStatus {
   active
   inactive
   blocked
-}
-
-enum BillingPeriod {
-  monthly
-  quarterly
-  semi_annual
-  annual
-  lifetime
-}
-
-enum PlanStatus {
-  active
-  inactive
-  archived
-}
-
-enum SubscriptionStatus {
-  active
-  past_due
-  suspended
-  cancelled
-  pending_approval
 }

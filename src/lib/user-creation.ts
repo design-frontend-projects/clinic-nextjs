@@ -1,5 +1,6 @@
 import { randomInt } from "crypto";
 import { prisma } from "@/lib/prisma";
+import type { TenantDbClient } from "@/lib/db/tenant-context";
 import type { ProfileRole } from "@prisma/client";
 import type { InvitableProfileRole } from "@/types/clinic.types";
 
@@ -63,12 +64,14 @@ export async function findClinicDuplicate({
   phone,
   excludePatientId,
   excludeProfileId,
+  db = prisma,
 }: {
   clinicId: string;
   email?: string | null;
   phone?: string | null;
   excludePatientId?: string;
   excludeProfileId?: string;
+  db?: TenantDbClient;
 }): Promise<DuplicateMatch | null> {
   const normEmail = email?.trim().toLowerCase() || null;
   const normPhone = phone?.trim() || null;
@@ -76,7 +79,7 @@ export async function findClinicDuplicate({
 
   const or = buildContactOr(normEmail, normPhone);
 
-  const profileMatch = await prisma.profiles.findFirst({
+  const profileMatch = await db.profiles.findFirst({
     where: {
       tenant_id: clinicId,
       OR: or,
@@ -89,7 +92,7 @@ export async function findClinicDuplicate({
     return { field: emailHit ? "email" : "phone", source: "profiles" };
   }
 
-  const patientMatch = await prisma.patients.findFirst({
+  const patientMatch = await db.patients.findFirst({
     where: {
       clinic_id: clinicId,
       OR: or,

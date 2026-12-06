@@ -89,30 +89,32 @@ describe("evaluateTenantAccess", () => {
     expect(res).toEqual({ allowed: false, code: "account_blocked" });
   });
 
-  it("denies under_review clinics with reference number even when profile is inactive", () => {
-    const res = evaluateTenantAccess(
-      makeInput({
-        profileStatus: "inactive",
-        clinic: {
-          status: "under_review",
-          request_ref: "REQ-2026-0012",
-        },
-        subscription: {
-          status: "pending_approval",
-          payment_status: "pending",
-          start_date: BASE_NOW,
-          end_date: null,
-          billing_cycle: "monthly",
-          price: 49,
-        },
-      }),
-      BASE_NOW,
-    );
-    expect(res).toEqual({
-      allowed: false,
-      code: "under_review",
-      requestRef: "REQ-2026-0012",
-    });
+  it("denies under_review and pending_approval clinics with reference number even when profile is inactive", () => {
+    for (const clinicStatus of ["under_review", "pending_approval"] as const) {
+      const res = evaluateTenantAccess(
+        makeInput({
+          profileStatus: "inactive",
+          clinic: {
+            status: clinicStatus,
+            request_ref: "REQ-2026-0012",
+          },
+          subscription: {
+            status: "pending_approval",
+            payment_status: "pending",
+            start_date: BASE_NOW,
+            end_date: null,
+            billing_cycle: "monthly",
+            price: 49,
+          },
+        }),
+        BASE_NOW,
+      );
+      expect(res).toEqual({
+        allowed: false,
+        code: "under_review",
+        requestRef: "REQ-2026-0012",
+      });
+    }
   });
 
   it("denies rejected clinics with reference number and reason", () => {
@@ -181,9 +183,44 @@ describe("evaluateTenantAccess", () => {
         BASE_NOW,
       ),
     ).toEqual({ allowed: false, code: "subscription_cancelled" });
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          subscription: {
+            ...makeInput().subscription!,
+            status: "expired",
+          },
+        }),
+        BASE_NOW,
+      ),
+    ).toMatchObject({ allowed: false, code: "subscription_expired" });
   });
 
-  it("enforces payment_status=paid for paid active plans, and denies pending/refunded", () => {
+  it("accepts both succeeded and legacy paid payment_status, and denies pending/refunded", () => {
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          subscription: {
+            ...makeInput().subscription!,
+            payment_status: "succeeded",
+          },
+        }),
+        BASE_NOW,
+      ),
+    ).toEqual({ allowed: true, warning: null });
+
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          subscription: {
+            ...makeInput().subscription!,
+            payment_status: "paid",
+          },
+        }),
+        BASE_NOW,
+      ),
+    ).toEqual({ allowed: true, warning: null });
+
     expect(
       evaluateTenantAccess(
         makeInput({
@@ -209,7 +246,7 @@ describe("evaluateTenantAccess", () => {
     ).toEqual({ allowed: false, code: "payment_refunded" });
   });
 
-  it("exempts free plans (price=0) and trial clinics from payment_status=paid requirement", () => {
+  it("exempts free plans (price=0) and trial clinics/subscriptions from settled payment requirement", () => {
     expect(
       evaluateTenantAccess(
         makeInput({
@@ -229,6 +266,21 @@ describe("evaluateTenantAccess", () => {
           clinic: { status: "trial" },
           subscription: {
             ...makeInput().subscription!,
+            price: 99,
+            payment_status: "pending",
+          },
+        }),
+        BASE_NOW,
+      ),
+    ).toEqual({ allowed: true, warning: null });
+
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          clinic: { status: "active" },
+          subscription: {
+            ...makeInput().subscription!,
+            status: "trial",
             price: 99,
             payment_status: "pending",
           },
@@ -334,5 +386,51 @@ describe("evaluateTenantAccess", () => {
       endDate: "2026-07-01T00:00:00.000Z",
       graceDeadline: "2026-07-01T00:00:00.000Z",
     });
+  });
+
+  it("denies tenants in provisioning state with provisioning code and requestRef", () => {
+    const res = evaluateTenantAccess(
+      makeInput({
+        profileStatus: "inactive",
+        clinic: {
+          status: "provisioning",
+          request_ref: "REQ-2026-0099",
+        },
+        subscription: {
+          ...makeInput().subscription!,
+          status: "active",
+          payment_status: "succeeded",
+        },
+      }),
+      BASE_NOW,
+    );
+    expect(res).toEqual({
+      allowed: false,
+      code: "provisioning",
+      requestRef: "REQ-2026-0099",
+    });
+  });
+
+  it("denies archived clinics and allows succeeded payment_status in core", () => {
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          clinic: { status: "archived", request_ref: null },
+        }),
+        BASE_NOW,
+      ),
+    ).toEqual({ allowed: false, code: "suspended" });
+
+    expect(
+      evaluateTenantAccess(
+        makeInput({
+          subscription: {
+            ...makeInput().subscription!,
+            payment_status: "succeeded",
+          },
+        }),
+        BASE_NOW,
+      ),
+    ).toEqual({ allowed: true, warning: null });
   });
 });

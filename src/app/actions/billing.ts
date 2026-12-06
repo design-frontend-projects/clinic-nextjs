@@ -4,7 +4,11 @@ import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 
-import { prisma } from "@/lib/prisma";
+import {
+  getTenantDb,
+  runWithTenantSchema,
+  type TenantDbClient,
+} from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import {
   canEditInvoice,
@@ -47,6 +51,7 @@ import {
 
 async function requireBillingRole() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   if (!isBillingRole(tenant.role)) {
     throw new Error(
       "Unauthorized: billing is restricted to owners, admins, super admins, and doctors",
@@ -103,21 +108,28 @@ function buildInvoiceSnapshot(input: {
 }
 
 async function mirrorInvoiceAudit(
-  tenant: { clinicId: string; profileId: string; email: string | null },
+  tenant: {
+    clinicId: string;
+    profileId: string;
+    email: string | null;
+    schemaName?: string | null;
+  },
   action: string,
   invoiceId: string,
   oldValues: InvoiceHistorySnapshot | null,
   newValues: InvoiceHistorySnapshot | null,
 ) {
   try {
-    await auditService.logChange(tenant.clinicId, action, {
-      actorId: tenant.profileId,
-      actorEmail: tenant.email ?? null,
-      entityType: "invoice",
-      entityId: invoiceId,
-      oldValues: oldValues as Record<string, unknown> | null,
-      newValues: newValues as Record<string, unknown> | null,
-    });
+    await runWithTenantSchema(tenant.schemaName, () =>
+      auditService.logChange(tenant.clinicId, action, {
+        actorId: tenant.profileId,
+        actorEmail: tenant.email ?? null,
+        entityType: "invoice",
+        entityId: invoiceId,
+        oldValues: oldValues as Record<string, unknown> | null,
+        newValues: newValues as Record<string, unknown> | null,
+      }),
+    );
   } catch {
     // Non-fatal: invoice_history holds the canonical invoice audit trail.
   }
@@ -178,7 +190,7 @@ function toProviderDeductionRules(
  * the first eligible policy (active provider + validity window + visits left).
  */
 async function findEligiblePolicy(
-  db: Pick<typeof prisma, "patient_insurances">,
+  db: Pick<TenantDbClient, "patient_insurances">,
   clinicId: string,
   patientId: string,
   policyId?: string,
@@ -223,8 +235,9 @@ export async function getBillingCatalogItems(options?: {
   activeOnly?: boolean;
 }): Promise<BillingCatalogItemRow[]> {
   const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
-  const rows = await prisma.billing_catalog_items.findMany({
+  const rows = await db.billing_catalog_items.findMany({
     where: {
       clinic_id: tenant.clinicId,
       deleted_at: null,
@@ -250,12 +263,13 @@ export async function getBillingCatalogItems(options?: {
 export async function createBillingCatalogItem(data: BillingCatalogItemData) {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
     const parsed = billingCatalogItemSchema.safeParse(data);
     if (!parsed.success) {
       return { error: parsed.error.issues[0]?.message ?? "Invalid item data." };
     }
 
-    const created = await prisma.billing_catalog_items.create({
+    const created = await db.billing_catalog_items.create({
       data: {
         id: randomUUID(),
         clinic_id: tenant.clinicId,
@@ -287,12 +301,13 @@ export async function updateBillingCatalogItem(
 ) {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
     const parsed = billingCatalogItemSchema.safeParse(data);
     if (!parsed.success) {
       return { error: parsed.error.issues[0]?.message ?? "Invalid item data." };
     }
 
-    const { count } = await prisma.billing_catalog_items.updateMany({
+    const { count } = await db.billing_catalog_items.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: {
         name_en: parsed.data.name_en,
@@ -325,8 +340,9 @@ export async function toggleBillingCatalogItemStatus(
 ) {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
-    const { count } = await prisma.billing_catalog_items.updateMany({
+    const { count } = await db.billing_catalog_items.updateMany({
       where: { id, clinic_id: tenant.clinicId, deleted_at: null },
       data: { is_active: isActive, updated_at: new Date() },
     });
@@ -360,6 +376,7 @@ export async function getInsuranceDeductionPreview(
   itemsArg?: DeductionPreviewLineInput[],
 ): Promise<DeductionPreview> {
   const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
   const items: DeductionPreviewLineInput[] = Array.isArray(grossOrItems)
     ? grossOrItems
@@ -368,7 +385,7 @@ export async function getInsuranceDeductionPreview(
       : [{ category: "other", quantity: 1, unit_price: grossOrItems }];
 
   const policy = await findEligiblePolicy(
-    prisma,
+    db,
     tenant.clinicId,
     patientId,
     policyId,
@@ -410,6 +427,7 @@ export async function createInvoice(
 ): Promise<CreateInvoiceResult> {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
     const result = createInvoiceSchema.safeParse(data);
     if (!result.success) {
@@ -417,7 +435,7 @@ export async function createInvoice(
     }
     const parsed = result.data;
 
-    const patient = await prisma.patients.findFirst({
+    const patient = await db.patients.findFirst({
       where: { id: parsed.patient_id, clinic_id: tenant.clinicId },
       select: { id: true, status: true, deleted_at: true },
     });
@@ -426,7 +444,7 @@ export async function createInvoice(
     if (statusError) return { error: statusError };
 
     if (parsed.appointment_id) {
-      const appointment = await prisma.appointments.findFirst({
+      const appointment = await db.appointments.findFirst({
         where: {
           id: parsed.appointment_id,
           clinic_id: tenant.clinicId,
@@ -447,7 +465,7 @@ export async function createInvoice(
         };
       }
 
-      const existingForAppointment = await prisma.invoices.findFirst({
+      const existingForAppointment = await db.invoices.findFirst({
         where: {
           clinic_id: tenant.clinicId,
           appointment_id: parsed.appointment_id,
@@ -485,7 +503,7 @@ export async function createInvoice(
       return { error: "Invoice total must be greater than zero." };
     }
 
-    const outcome = await prisma.$transaction(async (tx) => {
+    const outcome = await db.$transaction(async (tx) => {
       const invoiceId = randomUUID();
 
       await tx.invoices.create({
@@ -628,6 +646,7 @@ export async function markInvoiceAsPaid(
 ): Promise<MarkInvoicePaidResult> {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
     const parsedResult = markInvoicePaidSchema.safeParse(data);
     if (!parsedResult.success) {
@@ -637,7 +656,7 @@ export async function markInvoiceAsPaid(
     }
     const parsed = parsedResult.data;
 
-    const existing = await prisma.invoices.findFirst({
+    const existing = await db.invoices.findFirst({
       where: { id: parsed.invoice_id, clinic_id: tenant.clinicId },
       include: {
         invoice_items: {
@@ -706,7 +725,7 @@ export async function markInvoiceAsPaid(
 
     const now = new Date();
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       if (remainingDue > 0 || alreadyPaid === 0) {
         await tx.payments.create({
           data: {
@@ -784,6 +803,7 @@ export async function updateInvoiceItems(
 ): Promise<CreateInvoiceResult> {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
     const parsedResult = updateInvoiceItemsSchema.safeParse(data);
     if (!parsedResult.success) {
@@ -793,7 +813,7 @@ export async function updateInvoiceItems(
     }
     const parsed = parsedResult.data;
 
-    const existing = await prisma.invoices.findFirst({
+    const existing = await db.invoices.findFirst({
       where: { id: parsed.invoice_id, clinic_id: tenant.clinicId },
       include: {
         invoice_items: {
@@ -869,7 +889,7 @@ export async function updateInvoiceItems(
       })),
     });
 
-    const outcome = await prisma.$transaction(async (tx) => {
+    const outcome = await db.$transaction(async (tx) => {
       // Remove existing line items and insert the updated list
       await tx.invoice_items.deleteMany({
         where: { invoice_id: existing.id, clinic_id: tenant.clinicId },
@@ -1015,14 +1035,15 @@ export async function getInvoiceHistory(
   invoiceId: string,
 ): Promise<InvoiceHistoryEntry[]> {
   const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
 
-  const invoice = await prisma.invoices.findFirst({
+  const invoice = await db.invoices.findFirst({
     where: { id: invoiceId, clinic_id: tenant.clinicId },
     select: { id: true },
   });
   if (!invoice) return [];
 
-  const entries = await prisma.invoice_history.findMany({
+  const entries = await db.invoice_history.findMany({
     where: { invoice_id: invoiceId, clinic_id: tenant.clinicId },
     orderBy: { created_at: "desc" },
   });
@@ -1050,8 +1071,9 @@ export async function getInvoiceDetails(
   invoiceId: string,
 ): Promise<InvoiceDetails | null> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const invoice = await prisma.invoices.findFirst({
+  const invoice = await db.invoices.findFirst({
     where: { id: invoiceId, clinic_id: tenant.clinicId },
     include: {
       clinics: { select: { name: true, email: true, phone: true } },
@@ -1219,6 +1241,7 @@ export async function sendInvoiceWhatsApp(
 ): Promise<InvoiceDeliveryResult> {
   try {
     const tenant = await requireBillingRole();
+  const db = getTenantDb(tenant.schemaName);
     const details = await getInvoiceDetails(invoiceId);
     if (!details) return { error: "Invoice not found." };
 
@@ -1238,7 +1261,7 @@ export async function sendInvoiceWhatsApp(
     try {
       await assertSessionConnected();
       const sent = await sendTextToPhone({ phone: rawPhone, text });
-      await prisma.whatsapp_messages.create({
+      await db.whatsapp_messages.create({
         data: {
           tenant_id: tenant.clinicId,
           group_id: randomUUID(),

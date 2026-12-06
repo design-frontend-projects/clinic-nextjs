@@ -2,6 +2,8 @@
 
 import { getSupabaseSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import type {
   ProfileFormData,
   ClinicFormData,
@@ -22,7 +24,8 @@ import {
   resolveEffectiveProfileRole,
 } from "@/lib/role-resolution";
 import { roleHomePath } from "@/lib/role-routes";
-import { fetchTenantAccountSnapshot } from "@/lib/tenant-subscription-snapshot";
+import { planToLegacyTier, subscriptionWindow } from "@/lib/subscription-provisioning";
+import { fetchCoreTenantAccountSnapshot } from "@/lib/tenant-subscription-snapshot";
 import { cookies } from "next/headers";
 
 const UUID_RE =
@@ -31,8 +34,33 @@ const UUID_RE =
 const ONBOARDING_FORBIDDEN_ERROR =
   "Onboarding is only available for clinic owners.";
 
-async function getOnboardingActor(authId: string) {
-  const profile = await prisma.profiles.findUnique({
+async function resolveOnboardingDb(authId: string): Promise<TenantDbClient> {
+  try {
+    if (!prismaCore.users?.findUnique) return prisma;
+    const coreUser = await prismaCore.users.findUnique({
+      where: { auth_user_id: authId },
+      select: {
+        owned_tenants: {
+          orderBy: { created_at: "asc" },
+          take: 1,
+          select: {
+            schema_name: true,
+            registration: { select: { schema_name: true } },
+          },
+        },
+      },
+    });
+    const owned = coreUser?.owned_tenants[0];
+    const schemaName =
+      owned?.registration?.schema_name ?? owned?.schema_name ?? null;
+    return getTenantDb(schemaName);
+  } catch {
+    return prisma;
+  }
+}
+
+async function getOnboardingActor(db: TenantDbClient, authId: string) {
+  const profile = await db.profiles.findUnique({
     where: { auth_user_id: authId },
     include: {
       user_roles: {
@@ -67,8 +95,9 @@ export async function getOnboardingProgress() {
   if (!session?.user?.id) return { error: "Unauthorized" };
 
   const authId = session.user.id;
+  const db = await resolveOnboardingDb(authId);
 
-  const { profile, effectiveRole } = await getOnboardingActor(authId);
+  const { profile, effectiveRole } = await getOnboardingActor(db, authId);
 
   if (!profile) {
     return { step: "profile" as const, data: {} };
@@ -82,11 +111,11 @@ export async function getOnboardingProgress() {
   }
 
   const [ownerBranches, clinic] = await Promise.all([
-    prisma.branches.findMany({
+    db.branches.findMany({
       where: { owner_id: authId },
       orderBy: { created_at: "asc" },
     }),
-    prisma.clinics.findFirst({
+    db.clinics.findFirst({
       where: { auth_user_id: authId, is_primary: true },
       include: {
         clinic_branches: {
@@ -131,15 +160,35 @@ export async function getOnboardingProgress() {
     };
   }
 
-  const specialtyLinks = await prisma.doctor_specialties.findMany({
-    where: { profile_id: profile.id },
-    select: { specialty_id: true },
-  });
+  const [specialtyLinks, coreTenant] = await Promise.all([
+    db.doctor_specialties.findMany({
+      where: { profile_id: profile.id },
+      select: { specialty_id: true },
+    }),
+    prismaCore.tenants?.findFirst
+      ? prismaCore.tenants
+          .findFirst({
+            where: { owner: { auth_user_id: authId } },
+            orderBy: { created_at: "asc" },
+            select: {
+              subscription: {
+                select: {
+                  plan: { select: { name: true, price: true } },
+                },
+              },
+            },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   const linkedBranchIds = clinic.clinic_branches.map((cb) => cb.branch_id);
   const primaryBranchId =
     clinic.clinic_branches.find((cb) => cb.is_primary)?.branch_id ??
     linkedBranchIds[0];
+  const derivedSubscriptionTier = coreTenant?.subscription?.plan
+    ? planToLegacyTier(coreTenant.subscription.plan)
+    : "free";
 
   // Clinic exists (with linked branches) but onboarding is incomplete — resume at specialties.
   return {
@@ -152,7 +201,7 @@ export async function getOnboardingProgress() {
         registration_number: clinic.registration_number || "",
         email: clinic.email || "",
         phone: clinic.phone || "",
-        subscription_plan: clinic.subscription_plan || "free",
+        subscription_plan: derivedSubscriptionTier,
         specialty_id: clinic.specialty_id || undefined,
         is_primary: clinic.is_primary ?? true,
         branch_ids: linkedBranchIds,
@@ -169,7 +218,9 @@ export async function saveProfileStep(data: ProfileFormData) {
     const session = await getSupabaseSession();
     if (!session?.user?.id) return { error: "Unauthorized" };
 
+    const db = await resolveOnboardingDb(session.user.id);
     const { profile: existingProfile, effectiveRole } = await getOnboardingActor(
+      db,
       session.user.id,
     );
     if (existingProfile && !canRunClinicOnboarding(effectiveRole)) {
@@ -181,7 +232,7 @@ export async function saveProfileStep(data: ProfileFormData) {
       return { error: parsed.error.issues[0]?.message || "Invalid data" };
     }
 
-    const profile = await prisma.profiles.upsert({
+    const profile = await db.profiles.upsert({
       where: { auth_user_id: session.user.id },
       update: {
         full_name: parsed.data.full_name,
@@ -223,8 +274,9 @@ export async function saveOnboardingBranchesStep(
     const session = await getSupabaseSession();
     if (!session?.user?.id) return { error: "Unauthorized" };
     const authId = session.user.id;
+    const db = await resolveOnboardingDb(authId);
 
-    const { profile, effectiveRole } = await getOnboardingActor(authId);
+    const { profile, effectiveRole } = await getOnboardingActor(db, authId);
     if (profile && !canRunClinicOnboarding(effectiveRole)) {
       return { error: ONBOARDING_FORBIDDEN_ERROR };
     }
@@ -251,7 +303,7 @@ export async function saveOnboardingBranchesStep(
       seenNames.add(key);
     }
 
-    const savedBranches = await prisma.$transaction(async (tx) => {
+    const savedBranches = await db.$transaction(async (tx) => {
       const existing = await tx.branches.findMany({
         where: { owner_id: authId },
         include: { _count: { select: { clinic_branches: true } } },
@@ -346,8 +398,9 @@ export async function saveClinicStep(
     const session = await getSupabaseSession();
     if (!session?.user?.id) return { error: "Unauthorized" };
     const authId = session.user.id;
+    const db = await resolveOnboardingDb(authId);
 
-    const { profile, effectiveRole } = await getOnboardingActor(authId);
+    const { profile, effectiveRole } = await getOnboardingActor(db, authId);
     if (profile && !canRunClinicOnboarding(effectiveRole)) {
       return { error: ONBOARDING_FORBIDDEN_ERROR };
     }
@@ -370,7 +423,7 @@ export async function saveClinicStep(
     const uniqueBranchIds = Array.from(new Set(parsed.data.branch_ids));
 
     // Ensure every selected branch belongs to this owner.
-    const ownedBranches = await prisma.branches.findMany({
+    const ownedBranches = await db.branches.findMany({
       where: {
         id: { in: uniqueBranchIds },
         owner_id: authId,
@@ -393,7 +446,7 @@ export async function saveClinicStep(
     const planIdString = subParsed.data.plan_id;
 
     // Create/update primary clinic, link profile, and sync clinic_branches atomically.
-    const clinic = await prisma.$transaction(async (tx) => {
+    const clinic = await db.$transaction(async (tx) => {
       let existing = await tx.clinics.findFirst({
         where: { auth_user_id: authId, is_primary: true },
       });
@@ -407,7 +460,6 @@ export async function saveClinicStep(
             email: parsed.data.email || null,
             phone: parsed.data.phone || null,
             specialty_id: parsed.data.specialty_id || null,
-            subscription_plan: parsed.data.subscription_plan || "free",
           },
         });
       } else {
@@ -420,7 +472,6 @@ export async function saveClinicStep(
             email: parsed.data.email || null,
             phone: parsed.data.phone || null,
             specialty_id: parsed.data.specialty_id || null,
-            subscription_plan: parsed.data.subscription_plan || "free",
             status: "active",
           },
         });
@@ -470,83 +521,65 @@ export async function saveClinicStep(
       return existing;
     });
 
-    // Resolve the selected plan: a uuid means a real subscription_plans row
-    // chosen on the public pricing page / onboarding picker; the legacy
-    // "basic"/"pro" ids fall back to the mock create-if-missing behavior.
-    let plan = UUID_RE.test(planIdString)
-      ? await prisma.subscription_plans.findFirst({
-          where: { id: planIdString, status: "active", deleted_at: null },
-        })
-      : null;
-
-    if (!plan) {
-      const legacyName = planIdString === "pro" ? "Pro" : "Basic";
-      plan = await prisma.subscription_plans.findFirst({
-        where: { name: legacyName },
+    // Resolve the owner's central `clinic_core` tenant and subscription without
+    // creating mock plans or bypassing platform approval.
+    let snapshot: Awaited<ReturnType<typeof fetchCoreTenantAccountSnapshot>> | null = null;
+    if (prismaCore.tenants?.findFirst) {
+      const coreTenant = await prismaCore.tenants.findFirst({
+        where: { owner: { auth_user_id: authId } },
+        orderBy: { created_at: "asc" },
+        include: { subscription: true },
       });
-      if (!plan) {
-        plan = await prisma.subscription_plans.create({
-          data: {
-            name: legacyName,
-            billing_period: "monthly",
-            price: legacyName === "Basic" ? 29 : 99,
-            currency: "USD",
-          },
-        });
+
+      if (coreTenant) {
+        if (!coreTenant.subscription && UUID_RE.test(planIdString)) {
+          const plan = await prismaCore.subscription_plans.findFirst({
+            where: { id: planIdString, status: "active", deleted_at: null },
+          });
+          if (plan) {
+            const now = new Date();
+            const { startDate, endDate } = subscriptionWindow(
+              plan.billing_period,
+              now,
+            );
+            const initialStatus =
+              coreTenant.status === "active" ? "active" : "pending_approval";
+            const createdSub = await prismaCore.tenant_subscriptions.create({
+              data: {
+                tenant_id: coreTenant.id,
+                plan_id: plan.id,
+                start_date: startDate,
+                end_date: endDate,
+                renewal_date: endDate,
+                activated_at: initialStatus === "active" ? now : null,
+                grace_period_days: plan.default_grace_days ?? 7,
+                status: initialStatus,
+                billing_cycle: plan.billing_period,
+                price: plan.price,
+                currency: plan.currency,
+                payment_status: "pending",
+              },
+            });
+            await prismaCore.tenant_subscription_history.create({
+              data: {
+                tenant_subscription_id: createdSub.id,
+                action: "ONBOARDING_LINKED",
+                new_data: {
+                  plan_id: plan.id,
+                  status: initialStatus,
+                },
+              },
+            });
+          }
+        }
+
+        snapshot = await fetchCoreTenantAccountSnapshot(
+          prismaCore,
+          db,
+          coreTenant.id,
+        );
       }
     }
-
-    const MONTHS_BY_PERIOD: Record<string, number | null> = {
-      monthly: 1,
-      quarterly: 3,
-      semi_annual: 6,
-      annual: 12,
-      lifetime: null,
-    };
-    const startDate = new Date();
-    const months = MONTHS_BY_PERIOD[plan.billing_period] ?? 1;
-    let endDate: Date | null = null;
-    if (months !== null) {
-      endDate = new Date(startDate);
-      endDate.setMonth(endDate.getMonth() + months);
-    }
-
-    await prisma.tenant_subscriptions.upsert({
-      where: { tenant_id: authId },
-      update: {
-        plan_id: plan.id,
-        start_date: startDate,
-        end_date: endDate,
-        renewal_date: endDate,
-        status: "active",
-        billing_cycle: plan.billing_period,
-        price: plan.price,
-      },
-      create: {
-        tenant_id: authId,
-        plan_id: plan.id,
-        start_date: startDate,
-        end_date: endDate,
-        renewal_date: endDate,
-        status: "active",
-        billing_cycle: plan.billing_period,
-        price: plan.price,
-      },
-    });
-
-    const planName = plan.name.toLowerCase();
-    const tier =
-      Number(plan.price) === 0
-        ? "free"
-        : planName.includes("enterprise")
-          ? "enterprise"
-          : "pro";
-    await prisma.clinics.update({
-      where: { id: clinic.id },
-      data: { subscription_plan: tier },
-    });
-
-    const snapshot = await fetchTenantAccountSnapshot(prisma, authId);
 
     // Set the owner's active branch cookie to the clinic's primary branch.
     const cookieStore = await cookies();
@@ -558,8 +591,8 @@ export async function saveClinicStep(
     return {
       success: true,
       clinicId: clinic.id,
-      subscription: snapshot.subscription,
-      profile: snapshot.profile,
+      subscription: snapshot?.subscription ?? null,
+      profile: snapshot?.profile ?? null,
     };
   } catch (error) {
     console.error("Error saving clinic:", error);
@@ -575,14 +608,15 @@ export async function saveSpecialtiesStep(specialtyIds: string[]) {
     const session = await getSupabaseSession();
     if (!session?.user?.id) return { error: "Unauthorized" };
     const authId = session.user.id;
+    const db = await resolveOnboardingDb(authId);
 
-    const { profile, effectiveRole } = await getOnboardingActor(authId);
+    const { profile, effectiveRole } = await getOnboardingActor(db, authId);
     if (!profile) return { error: "Profile not found" };
     if (!canRunClinicOnboarding(effectiveRole)) {
       return { error: ONBOARDING_FORBIDDEN_ERROR };
     }
 
-    const clinic = await prisma.clinics.findFirst({
+    const clinic = await db.clinics.findFirst({
       where: { auth_user_id: authId, is_primary: true },
       include: {
         clinic_branches: {
@@ -595,14 +629,14 @@ export async function saveSpecialtiesStep(specialtyIds: string[]) {
 
     const valid =
       specialtyIds.length > 0
-        ? await prisma.specialties.findMany({
+        ? await prismaCore.specialties.findMany({
             where: { id: { in: specialtyIds }, is_active: true },
             select: { id: true },
           })
         : [];
     const validIds = valid.map((s) => s.id);
 
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       await syncDoctorSpecialties(tx, profile.id, validIds);
 
       await tx.clinics.update({

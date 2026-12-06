@@ -35,6 +35,7 @@
         "trackRequest": "Track Request Status",
         "titles": {
           "under_review": "Account Request Under Review",
+          "provisioning": "Clinic Workspace Provisioning",
           "rejected": "Account Request Rejected",
           "suspended": "Clinic Account Suspended",
           "account_blocked": "Account Blocked",
@@ -49,6 +50,7 @@
         },
         "descriptions": {
           "under_review": "Your clinic request ({ref}) is still under review by the platform administrator. You will be able to sign in once it is approved.",
+          "provisioning": "Your clinic workspace ({ref}) has been approved and is currently being provisioned. Please try signing in again shortly.",
           "rejected": "Your clinic request ({ref}) was not approved.",
           "rejectedWithReason": "Your clinic request ({ref}) was rejected: {reason}",
           "suspended": "Your clinic workspace is currently suspended. Please contact platform support.",
@@ -343,7 +345,9 @@
       "noMatchingTenants": "No tenants match your search or filter.",
       "staffLabel": "Staff",
       "patientsLabel": "Patients",
-      "ownerLabel": "Owner"
+      "ownerLabel": "Owner",
+      "retryProvisioning": "Retry Provisioning",
+      "provisioningRetriedToast": "Tenant schema provisioned and activated."
     },
     "dashboard": {
       "overviewTitle": "Platform Overview",
@@ -528,14 +532,19 @@
       "statusLabel": "Status",
       "subStatuses": {
         "active": "Active",
+        "trial": "Trial",
         "past_due": "Past Due",
+        "grace_period": "Grace Period",
+        "expired": "Expired",
         "suspended": "Suspended",
         "cancelled": "Cancelled",
         "pending_approval": "Pending Approval"
       },
       "paymentStatuses": {
         "pending": "Pending",
+        "succeeded": "Paid",
         "paid": "Paid",
+        "failed": "Failed",
         "refunded": "Refunded"
       },
       "startDateLabel": "Start Date",
@@ -544,7 +553,8 @@
       "graceDaysLabel": "Grace Days",
       "paymentReferenceLabel": "Payment Reference",
       "paymentReferencePlaceholder": "Receipt / Transaction ID",
-      "assignPlanButton": "Assign Plan"
+      "assignPlanButton": "Assign Plan",
+      "retryProvisioning": "Retry Provisioning"
     },
     "approvalDialog": {
       "reviewButton": "Review",
@@ -580,7 +590,41 @@
       "rejectionReasonPlaceholder": "Explain why this request was rejected...",
       "rejectButton": "Reject Request",
       "approvedToast": "Tenant request approved and activated.",
-      "rejectedToast": "Tenant request rejected."
+      "provisioningWarningToast": "Tenant approved, but schema provisioning needs attention: {error}",
+      "rejectedToast": "Tenant request rejected.",
+      "submittedOn": "Submitted {date}",
+      "copyLabel": "Copy {field}",
+      "copiedToast": "Copied to clipboard",
+      "planChangedHint": "Changed from requested plan ({plan})",
+      "loadingPlans": "Loading plans...",
+      "sectionSubscription": "Subscription & Activation",
+      "sectionPricing": "Pricing & Billing",
+      "sectionSchedulePayment": "Schedule & Payment",
+      "subtotalLabel": "Subtotal",
+      "netTotalLabel": "Net Total",
+      "daysUnit": "days",
+      "durationDays": "{days} days",
+      "lifetimeNoExpiry": "Lifetime — no expiration",
+      "pickDatePlaceholder": "Pick a date",
+      "cancelButton": "Cancel",
+      "approvingButton": "Activating...",
+      "rejectingButton": "Rejecting...",
+      "startDateRequired": "Start date is required.",
+      "invalidPrice": "Enter a valid price (0 or more).",
+      "invalidDiscount": "Enter a valid discount (0 or more).",
+      "discountExceedsPrice": "Discount cannot exceed the price.",
+      "invalidEndDate": "End date must be on or after the start date.",
+      "invalidGraceDays": "Grace period must be a whole number between 0 and 365.",
+      "rejectionReasonTooLong": "Rejection reason must be 1,000 characters or fewer.",
+      "rejectWarningTitle": "Decline this clinic registration?",
+      "rejectWarningBody": "The request for {clinic} will be marked as rejected and no clinic database will be provisioned.",
+      "quickReasonsLabel": "Quick reasons",
+      "quickReasons": {
+        "incomplete": "Incomplete clinic or owner information",
+        "duplicate": "Duplicate registration request",
+        "unverified": "Unable to verify clinic credentials",
+        "unpaid": "Subscription payment not confirmed"
+      }
     },
     "common": {
       "backToList": "Back",

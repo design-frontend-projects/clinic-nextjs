@@ -46,6 +46,9 @@ const prismaMock = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/db/core-prisma", () => ({
+  prismaCore: { specialties: prismaMock.specialties },
+}));
 vi.mock("@/lib/auth", () => ({ requireTenantInfo: vi.fn() }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: vi.fn() }));
 vi.mock("@/lib/invitations", () => ({

@@ -1,6 +1,6 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
 import { getSupabaseSession } from "@/lib/auth";
 import type { ActiveSpecialty } from "@/types/specialty.types";
 
@@ -12,7 +12,7 @@ export async function getActiveSpecialties(): Promise<ActiveSpecialty[]> {
   const session = await getSupabaseSession();
   if (!session?.user?.id) return [];
 
-  return prisma.specialties.findMany({
+  return prismaCore.specialties.findMany({
     where: { is_active: true },
     select: { id: true, name: true, name_ar: true, diagram_key: true },
     orderBy: [{ display_order: "asc" }, { name: "asc" }],

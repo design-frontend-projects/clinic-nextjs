@@ -1,4 +1,5 @@
 import { prismaBase } from "@/lib/prisma";
+import type { TenantDbClient } from "@/lib/db/tenant-context";
 import {
   allFields,
   type CollectionSpec,
@@ -43,10 +44,14 @@ interface SyncTransactionRunner {
 
 const PUSH_TRANSACTION_CHUNK_SIZE = 50;
 
-// NOTE: prismaBase deliberately bypasses the soft-delete filter — the PULL must
-// see tombstoned (deleted_at != null) rows to propagate deletes to clients.
-function delegateFor(name: string): SyncDelegate {
-  const delegate = (prismaBase as unknown as Record<string, SyncDelegate>)[name];
+// NOTE: prismaBase / getTenantDbBase deliberately bypasses the soft-delete
+// filter — the PULL must see tombstoned (deleted_at != null) rows to propagate
+// deletes to clients.
+function delegateFor(
+  name: string,
+  dbBase: TenantDbClient = prismaBase,
+): SyncDelegate {
+  const delegate = (dbBase as unknown as Record<string, SyncDelegate>)[name];
   if (!delegate) throw new Error(`No Prisma delegate for sync model: ${name}`);
   return delegate;
 }
@@ -72,8 +77,9 @@ export async function pullChangesForClinic(
   clinicId: string,
   checkpoint: SyncCheckpoint | null,
   batchSize: number,
+  dbBase: TenantDbClient = prismaBase,
 ): Promise<PullResult> {
-  const delegate = delegateFor(spec.name);
+  const delegate = delegateFor(spec.name, dbBase);
   const select = buildSyncSelect(spec);
 
   const where: Record<string, unknown> = { clinic_id: clinicId };
@@ -113,10 +119,11 @@ export async function pushChangesForClinic(
   clinicId: string,
   branchId: string | null,
   rows: PushRow[],
+  dbBase: TenantDbClient = prismaBase,
 ): Promise<SyncDocType[]> {
   if (rows.length === 0) return [];
 
-  const delegate = delegateFor(spec.name);
+  const delegate = delegateFor(spec.name, dbBase);
   const select = buildSyncSelect(spec);
   const hasBranch = "branch_id" in allFields(spec);
   const conflicts: SyncDocType[] = [];
@@ -193,7 +200,7 @@ export async function pushChangesForClinic(
   }
 
   if (writes.length > 0) {
-    const txRunner = prismaBase as unknown as SyncTransactionRunner;
+    const txRunner = dbBase as unknown as SyncTransactionRunner;
     for (let i = 0; i < writes.length; i += PUSH_TRANSACTION_CHUNK_SIZE) {
       const chunk = writes.slice(i, i + PUSH_TRANSACTION_CHUNK_SIZE);
       await txRunner.$transaction(chunk.map((args) => delegate.upsert(args)));

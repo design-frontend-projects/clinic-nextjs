@@ -1,5 +1,39 @@
 import { Pool, type PoolConfig } from "pg";
-import { buildPoolConfig } from "@/lib/prisma";
+
+export const DEFAULT_PG_POOL_MAX = 10;
+export const DEFAULT_PG_IDLE_TIMEOUT_MS = 60_000;
+export const DEFAULT_PG_CONNECTION_TIMEOUT_MS = 15_000;
+export const DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS = 10_000;
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const trimmed = raw?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return fallback;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/**
+ * Build pg.Pool configuration from environment variables with resilient defaults
+ * for Supabase PgBouncer/Supavisor connections.
+ */
+export function buildPoolConfig(
+  env: Record<string, string | undefined> = process.env,
+): PoolConfig {
+  return {
+    connectionString: env.DATABASE_URL?.trim() ?? "",
+    max: parsePositiveInt(env.PG_POOL_MAX, DEFAULT_PG_POOL_MAX),
+    idleTimeoutMillis: parsePositiveInt(
+      env.PG_IDLE_TIMEOUT_MS,
+      DEFAULT_PG_IDLE_TIMEOUT_MS,
+    ),
+    connectionTimeoutMillis: parsePositiveInt(
+      env.PG_CONNECTION_TIMEOUT_MS,
+      DEFAULT_PG_CONNECTION_TIMEOUT_MS,
+    ),
+    keepAlive: true,
+    keepAliveInitialDelayMillis: DEFAULT_PG_KEEPALIVE_INITIAL_DELAY_MS,
+  };
+}
 
 const DEFAULT_DIRECT_ADMIN_POOL_MAX = 3;
 

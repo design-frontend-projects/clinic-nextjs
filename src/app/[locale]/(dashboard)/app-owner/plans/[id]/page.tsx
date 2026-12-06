@@ -24,10 +24,12 @@ export default async function EditPlanPage({
 
   const initial: Partial<SubscriptionPlanFormData> & { id: string } = {
     id: plan.id,
+    plan_code: plan.plan_code,
     name: plan.name,
     description: plan.description,
     billing_period: plan.billing_period,
     trial_days: plan.trial_days,
+    default_grace_days: plan.default_grace_days,
     price: Number(plan.price),
     currency: plan.currency,
     max_users: plan.max_users,
@@ -37,6 +39,7 @@ export default async function EditPlanPage({
     max_appointments: plan.max_appointments,
     max_storage_mb: plan.max_storage_mb,
     api_limits: plan.api_limits,
+    is_public: plan.is_public,
     status: plan.status,
     display_order: plan.display_order,
     public_notes: plan.public_notes,

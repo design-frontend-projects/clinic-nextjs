@@ -20,6 +20,7 @@ vi.mock("@/lib/db/core-prisma", () => ({
 
 import {
   approveTenantRegistration,
+  createDirectTenantInCore,
   rejectTenantRegistration,
   submitTenantRegistration,
 } from "@/lib/provisioning/registration-service";
@@ -236,7 +237,7 @@ describe("registration-service", () => {
       jobId: JOB_ID,
       deduplicatedJob: false,
     });
-    expect(tx.tenants.update).toHaveBeenCalledWith(
+      expect(tx.tenants.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           schema_name: "bluecare_clinic_schema",
@@ -246,6 +247,100 @@ describe("registration-service", () => {
         }),
       }),
     );
+    expect(tx.tenant_registrations.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          schema_name: "bluecare_clinic_schema",
+        }),
+      }),
+    );
+    expect(tx.provisioning_jobs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("createDirectTenantInCore persists schema_name on tenants + tenant_registrations and queues provisioning job", async () => {
+    mockPlanFindFirst.mockResolvedValueOnce({
+      id: PLAN_ID,
+      name: "Pro Plan",
+      billing_period: "monthly",
+      price: 99,
+      currency: "USD",
+      default_grace_days: 7,
+    });
+
+    const tx = {
+      users: {
+        upsert: vi.fn().mockResolvedValue({ id: CORE_USER_ID }),
+      },
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ code: "TNT-0011" }])
+        .mockResolvedValueOnce([{ nextval: BigInt(22) }])
+        .mockResolvedValueOnce([{ schema_name: "al_noor_a1b2c3d4_clinic_schema" }]),
+      tenants: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({
+          id: TENANT_ID,
+          tenant_code: "TNT-0011",
+        }),
+      },
+      tenant_registrations: { create: vi.fn() },
+      tenant_memberships: { create: vi.fn() },
+      tenant_subscriptions: {
+        create: vi.fn().mockResolvedValue({ id: SUB_ID }),
+      },
+      billing_payments: { create: vi.fn() },
+      tenant_subscription_history: { create: vi.fn() },
+      provisioning_jobs: {
+        create: vi.fn().mockResolvedValue({ id: JOB_ID }),
+      },
+      tenant_onboarding_history: { create: vi.fn() },
+      platform_audit_logs: { create: vi.fn() },
+    };
+
+    mockTransaction.mockImplementationOnce(async (cb: (client: typeof tx) => unknown) =>
+      cb(tx),
+    );
+
+    const res = await createDirectTenantInCore({
+      authUserId: AUTH_USER_ID,
+      ownerName: "Dr. Sara Ali",
+      ownerEmail: "sara@alnoor.com",
+      ownerPhone: "+201001234567",
+      clinicName: "Al Noor Clinic",
+      planId: PLAN_ID,
+      branchName: "Main Branch",
+      specialtyIds: [],
+      actorUserId: ADMIN_ID,
+      actorEmail: "admin@platform.com",
+    });
+
+    expect(res).toEqual({
+      tenantId: TENANT_ID,
+      tenantCode: "TNT-0011",
+      schemaName: "al_noor_a1b2c3d4_clinic_schema",
+      coreUserId: CORE_USER_ID,
+      requestRef: expect.stringMatching(/^REQ-\d{4}-0022$/),
+      subscriptionId: SUB_ID,
+      jobId: JOB_ID,
+    });
+    expect(tx.tenants.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          schema_name: "al_noor_a1b2c3d4_clinic_schema",
+          status: "provisioning",
+          approval_status: "approved",
+        }),
+      }),
+    );
+    expect(tx.tenant_registrations.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenant_id: TENANT_ID,
+          schema_name: "al_noor_a1b2c3d4_clinic_schema",
+        }),
+      }),
+    );
+    expect(tx.billing_payments.create).toHaveBeenCalledTimes(1);
     expect(tx.provisioning_jobs.create).toHaveBeenCalledTimes(1);
   });
 
@@ -263,6 +358,7 @@ describe("registration-service", () => {
         update: vi.fn(),
       },
       tenant_registrations: { update: vi.fn() },
+      tenant_subscriptions: { updateMany: vi.fn() },
       tenant_onboarding_history: { create: vi.fn() },
       platform_audit_logs: { create: vi.fn() },
       platform_notifications: { create: vi.fn() },
@@ -286,6 +382,12 @@ describe("registration-service", () => {
           approval_status: "rejected",
           subscription_status: "cancelled",
         }),
+      }),
+    );
+    expect(tx.tenant_subscriptions.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { tenant_id: TENANT_ID },
+        data: expect.objectContaining({ status: "cancelled" }),
       }),
     );
     expect(tx.platform_audit_logs.create).toHaveBeenCalledTimes(1);

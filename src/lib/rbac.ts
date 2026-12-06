@@ -1,6 +1,7 @@
 // src/lib/rbac.ts
 import { evaluationService } from "@/features/rbac/services/evaluation.service";
 import { getTenantInfo } from "@/lib/auth";
+import { runWithTenantSchema } from "@/lib/db/tenant-context";
 
 /**
  * Profile roles that bypass tenant permission checks. `owner`/`admin` are the
@@ -36,10 +37,12 @@ export async function hasPermission(permissionName: string): Promise<boolean> {
 
   if (!isAdminRestrictedClinical && isBypassRole(tenant.role)) return true;
 
-  const result = await evaluationService.evaluatePermission(
-    tenant.clinicId,
-    tenant.profileId,
-    permissionName
+  const result = await runWithTenantSchema(tenant.schemaName, () =>
+    evaluationService.evaluatePermission(
+      tenant.clinicId!,
+      tenant.profileId,
+      permissionName,
+    ),
   );
   return result.allowed;
 }
@@ -47,13 +50,20 @@ export async function hasPermission(permissionName: string): Promise<boolean> {
 export async function getUserPermissions(): Promise<string[]> {
   const tenant = await getTenantInfo();
   if (!tenant || !tenant.clinicId) return [];
-  return evaluationService.getUserActivePermissions(tenant.clinicId, tenant.profileId);
+  return runWithTenantSchema(tenant.schemaName, () =>
+    evaluationService.getUserActivePermissions(
+      tenant.clinicId!,
+      tenant.profileId,
+    ),
+  );
 }
 
 export async function getUserRoles(): Promise<string[]> {
   const tenant = await getTenantInfo();
   if (!tenant || !tenant.clinicId) return [];
   const { rbacService } = await import("@/features/rbac/services/rbac.service");
-  const roles = await rbacService.getUserRoles(tenant.clinicId, tenant.profileId);
+  const roles = await runWithTenantSchema(tenant.schemaName, () =>
+    rbacService.getUserRoles(tenant.clinicId!, tenant.profileId),
+  );
   return (roles as Array<{ roles: { name: string } }>).map((ur) => ur.roles.name);
 }

@@ -11,8 +11,9 @@ export function useAuthorization() {
     queryKey: ["currentUserAuthorization"],
     queryFn: async () => {
       const res = await getUserAuthorizationAction();
-      if (res?.error) throw new Error(res.error);
-      return res?.data ?? null;
+      if (!res) return null;
+      if ("error" in res) throw new Error(res.error);
+      return res.data;
     },
     staleTime: 1000 * 60 * 5, // 5 minutes cache
   });

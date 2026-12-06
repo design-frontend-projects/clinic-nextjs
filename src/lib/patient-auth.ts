@@ -1,5 +1,5 @@
-import { prisma } from "@/lib/prisma";
 import { requireTenantInfo } from "@/lib/auth";
+import { getTenantDb } from "@/lib/db/tenant-context";
 
 /**
  * Resolve the currently authenticated user's own patient record, scoped to
@@ -7,8 +7,9 @@ import { requireTenantInfo } from "@/lib/auth";
  */
 export async function requireCurrentPatient() {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const patient = await prisma.patients.findFirst({
+  const patient = await db.patients.findFirst({
     where: { profile_id: tenant.profileId, clinic_id: tenant.clinicId },
   });
 

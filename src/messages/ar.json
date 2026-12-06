@@ -35,6 +35,7 @@
         "trackRequest": "تتبع حالة الطلب",
         "titles": {
           "under_review": "طلب الحساب قيد المراجعة",
+          "provisioning": "جاري تجهيز مساحة عمل العيادة",
           "rejected": "تم رفض طلب الحساب",
           "suspended": "حساب العيادة موقوف",
           "account_blocked": "الحساب محظور",
@@ -49,6 +50,7 @@
         },
         "descriptions": {
           "under_review": "طلب العيادة ({ref}) لا يزال قيد المراجعة من قبل مالك المنصة. ستتمكن من تسجيل الدخول فور الموافقة عليه.",
+          "provisioning": "تمت الموافقة على طلب العيادة ({ref}) وجارٍ تجهيز مساحة العمل الخاصة بك حالياً. يرجى المحاولة مرة أخرى بعد قليل.",
           "rejected": "لم تتم الموافقة على طلب العيادة ({ref}).",
           "rejectedWithReason": "تم رفض طلب العيادة ({ref}): {reason}",
           "suspended": "مساحة عمل العيادة موقوفة حاليًا. يرجى التواصل مع دعم المنصة.",
@@ -343,7 +345,9 @@
       "noMatchingTenants": "لا توجد عيادات تطابق بحثك أو التصفية.",
       "staffLabel": "الموظفون",
       "patientsLabel": "المرضى",
-      "ownerLabel": "المالك"
+      "ownerLabel": "المالك",
+      "retryProvisioning": "إعادة محاولة التجهيز",
+      "provisioningRetriedToast": "تم تجهيز قاعدة بيانات العيادة وتفعيلها."
     },
     "dashboard": {
       "overviewTitle": "نظرة عامة على المنصة",
@@ -528,14 +532,19 @@
       "statusLabel": "الحالة",
       "subStatuses": {
         "active": "نشط",
+        "trial": "تجريبي",
         "past_due": "متأخر السداد",
+        "grace_period": "فترة سماح",
+        "expired": "منتهي",
         "suspended": "موقوف",
         "cancelled": "ملغى",
         "pending_approval": "بانتظار الموافقة"
       },
       "paymentStatuses": {
         "pending": "قيد الانتظار",
+        "succeeded": "مدفوع",
         "paid": "مدفوع",
+        "failed": "فاشل",
         "refunded": "مسترد"
       },
       "startDateLabel": "تاريخ البدء",
@@ -544,7 +553,8 @@
       "graceDaysLabel": "أيام السماح",
       "paymentReferenceLabel": "مرجع الدفع",
       "paymentReferencePlaceholder": "رقم الإيصال / العملية",
-      "assignPlanButton": "تعيين الخطة"
+      "assignPlanButton": "تعيين الخطة",
+      "retryProvisioning": "إعادة محاولة التجهيز"
     },
     "approvalDialog": {
       "reviewButton": "مراجعة",
@@ -580,7 +590,41 @@
       "rejectionReasonPlaceholder": "اشرح سبب رفض هذا الطلب...",
       "rejectButton": "رفض الطلب",
       "approvedToast": "تمت الموافقة على الطلب وتفعيل العيادة.",
-      "rejectedToast": "تم رفض طلب العيادة."
+      "provisioningWarningToast": "تمت الموافقة على الطلب، لكن تجهيز قاعدة البيانات يحتاج إلى مراجعة: {error}",
+      "rejectedToast": "تم رفض طلب العيادة.",
+      "submittedOn": "تاريخ التقديم {date}",
+      "copyLabel": "نسخ {field}",
+      "copiedToast": "تم النسخ إلى الحافظة",
+      "planChangedHint": "تم التغيير عن الخطة المطلوبة ({plan})",
+      "loadingPlans": "جاري تحميل الخطط...",
+      "sectionSubscription": "الاشتراك وحالة التفعيل",
+      "sectionPricing": "التسعير والفوترة",
+      "sectionSchedulePayment": "المدة الزمنية والدفع",
+      "subtotalLabel": "المجموع الفرعي",
+      "netTotalLabel": "الصافي المستحق",
+      "daysUnit": "يوم",
+      "durationDays": "{days} يوم",
+      "lifetimeNoExpiry": "مدى الحياة — بدون انتهاء",
+      "pickDatePlaceholder": "اختر تاريخاً",
+      "cancelButton": "إلغاء",
+      "approvingButton": "جاري التفعيل...",
+      "rejectingButton": "جاري الرفض...",
+      "startDateRequired": "تاريخ البدء مطلوب.",
+      "invalidPrice": "يرجى إدخال سعر صحيح (0 أو أكثر).",
+      "invalidDiscount": "يرجى إدخال خصم صحيح (0 أو أكثر).",
+      "discountExceedsPrice": "لا يمكن أن يتجاوز الخصم قيمة السعر.",
+      "invalidEndDate": "يجب أن يكون تاريخ الانتهاء مساوياً لتاريخ البدء أو بعده.",
+      "invalidGraceDays": "يجب أن تكون فترة السماح رقماً صحيحاً بين 0 و 365.",
+      "rejectionReasonTooLong": "يجب ألا يتجاوز سبب الرفض 1000 حرف.",
+      "rejectWarningTitle": "هل تريد رفض طلب تسجيل هذه العيادة؟",
+      "rejectWarningBody": "سيتم تعيين طلب عيادة {clinic} كمرفوض ولن يتم إنشاء قاعدة بيانات لها.",
+      "quickReasonsLabel": "أسباب سريعة",
+      "quickReasons": {
+        "incomplete": "بيانات العيادة أو المالك غير مكتملة",
+        "duplicate": "طلب تسجيل مكرر",
+        "unverified": "تعذّر التحقق من بيانات وترخيص العيادة",
+        "unpaid": "لم يتم تأكيد سداد رسوم الاشتراك"
+      }
     },
     "common": {
       "backToList": "رجوع",

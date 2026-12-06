@@ -2,7 +2,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { getTenantDb, type TenantDbClient } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { requireCurrentPatient } from "@/lib/patient-auth";
@@ -258,10 +258,11 @@ function mapCatalogItem(
 }
 
 async function validateActiveCatalogItem(
+  db: TenantDbClient,
   clinicId: string,
   catalogItemId: string,
 ): Promise<boolean> {
-  const item = await prisma.billing_catalog_items.findFirst({
+  const item = await db.billing_catalog_items.findFirst({
     where: {
       id: catalogItemId,
       clinic_id: clinicId,
@@ -350,6 +351,7 @@ function mapBookingDetail(
 }
 
 async function hasActiveDoctorConflict(params: {
+  db: TenantDbClient;
   clinicId: string;
   doctorId: string;
   targetDate: Date;
@@ -358,7 +360,7 @@ async function hasActiveDoctorConflict(params: {
 }): Promise<boolean> {
   const intervalMinutes = params.slotDurationMinutes ?? SLOT_INTERVAL_MINUTES;
   const windowMs = intervalMinutes * 60_000;
-  const conflict = await prisma.appointments.findFirst({
+  const conflict = await params.db.appointments.findFirst({
     where: {
       clinic_id: params.clinicId,
       doctor_id: params.doctorId,
@@ -380,10 +382,11 @@ async function hasActiveDoctorConflict(params: {
  */
 export async function getBookingContext(): Promise<BookingContextData> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const perms = await resolveBookingPermissions(tenant);
 
   const [doctorRows, clinicBranches, catalogRows] = await Promise.all([
-    prisma.profiles.findMany({
+    db.profiles.findMany({
       where: {
         tenant_id: tenant.clinicId,
         OR: [{ role: { in: ["doctor", "owner"] } }, { is_owner: true }],
@@ -406,7 +409,7 @@ export async function getBookingContext(): Promise<BookingContextData> {
       },
       orderBy: { full_name: "asc" },
     }),
-    prisma.clinic_branches.findMany({
+    db.clinic_branches.findMany({
       where: { clinic_id: tenant.clinicId },
       include: {
         branches: { select: { id: true, name: true, status: true } },
@@ -414,7 +417,7 @@ export async function getBookingContext(): Promise<BookingContextData> {
       orderBy: [{ is_primary: "desc" }, { created_at: "asc" }],
     }),
     perms.roleScope !== "patient"
-      ? prisma.billing_catalog_items.findMany({
+      ? db.billing_catalog_items.findMany({
           where: {
             clinic_id: tenant.clinicId,
             is_active: true,
@@ -493,6 +496,7 @@ export async function getBookings(
   filters?: BookingFilters,
 ): Promise<{ items: BookingItem[]; stats: BookingListStats }> {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const perms = await resolveBookingPermissions(tenant);
 
   if (!perms.canRead) {
@@ -573,26 +577,26 @@ export async function getBookings(
     upcomingCount,
     statusGroups,
   ] = await Promise.all([
-    prisma.appointments.findMany({
+    db.appointments.findMany({
       where: filteredWhere,
       include: BOOKING_ITEM_INCLUDE,
       orderBy: { appointment_date: orderDir },
       take: 150,
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: {
         ...baseWhere,
         appointment_date: { gte: todayStart, lte: todayEnd },
       },
     }),
-    prisma.appointments.count({
+    db.appointments.count({
       where: {
         ...baseWhere,
         appointment_date: { gte: now },
         status: { notIn: ["cancelled", "no_show"] },
       },
     }),
-    prisma.appointments.groupBy({
+    db.appointments.groupBy({
       by: ["status"],
       where: baseWhere,
       _count: { _all: true },
@@ -632,6 +636,7 @@ export async function getBookingById(
   if (!isValidUuid(id)) return null;
 
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const perms = narrowBookingPermissions(
     await resolveBookingPermissions(tenant),
     options?.scope,
@@ -641,7 +646,7 @@ export async function getBookingById(
     throw new Error("Forbidden: Missing required permission (appointment.read)");
   }
 
-  const row = await prisma.appointments.findFirst({
+  const row = await db.appointments.findFirst({
     where: {
       id,
       ...buildRoleScopeWhere(tenant, perms, { enforceActiveBranch: false }),
@@ -667,8 +672,9 @@ export async function getDoctorBookedSlots(
   if (!bounds) return [];
 
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
 
-  const rows = await prisma.appointments.findMany({
+  const rows = await db.appointments.findMany({
     where: {
       clinic_id: tenant.clinicId,
       doctor_id: doctorId,
@@ -690,6 +696,7 @@ export async function getDoctorBookedSlots(
  */
 export async function searchBookingPatients(query: string) {
   const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
   const perms = await resolveBookingPermissions(tenant);
 
   if (perms.roleScope === "patient" || !perms.canCreate) {
@@ -699,7 +706,7 @@ export async function searchBookingPatients(query: string) {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
-  return prisma.patients.findMany({
+  return db.patients.findMany({
     where: {
       clinic_id: tenant.clinicId,
       ...ACTIVE_PATIENT_WHERE,
@@ -730,6 +737,7 @@ export async function createBooking(
 ): Promise<BookingActionResult<BookingItem>> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     const perms = await resolveBookingPermissions(tenant);
 
     if (perms.roleScope === "patient") {
@@ -765,7 +773,7 @@ export async function createBooking(
       if (!parsed.data.patient_id) {
         return { error: "Please select a patient." };
       }
-      const patientRecord = await prisma.patients.findFirst({
+      const patientRecord = await db.patients.findFirst({
         where: { id: parsed.data.patient_id, clinic_id: tenant.clinicId },
         select: { id: true, status: true, deleted_at: true },
       });
@@ -786,7 +794,7 @@ export async function createBooking(
     const targetDoctorId =
       perms.roleScope === "doctor" ? tenant.profileId : parsed.data.doctor_id;
 
-    const doctorRecord = await prisma.profiles.findFirst({
+    const doctorRecord = await db.profiles.findFirst({
       where: {
         id: targetDoctorId,
         tenant_id: tenant.clinicId,
@@ -814,7 +822,7 @@ export async function createBooking(
     let resolvedBranchId: string | null = tenant.branchId;
     if (!tenant.branchLocked && parsed.data.branch_id !== undefined) {
       if (parsed.data.branch_id) {
-        const linkedBranch = await prisma.clinic_branches.findFirst({
+        const linkedBranch = await db.clinic_branches.findFirst({
           where: {
             clinic_id: tenant.clinicId,
             branch_id: parsed.data.branch_id,
@@ -833,6 +841,7 @@ export async function createBooking(
     let resolvedCatalogItemId: string | null = null;
     if (perms.roleScope !== "patient" && parsed.data.catalog_item_id) {
       const isCatalogValid = await validateActiveCatalogItem(
+        db,
         tenant.clinicId,
         parsed.data.catalog_item_id,
       );
@@ -846,6 +855,7 @@ export async function createBooking(
     }
 
     const conflict = await hasActiveDoctorConflict({
+      db,
       clinicId: tenant.clinicId,
       doctorId: targetDoctorId,
       targetDate: appointmentDate,
@@ -857,7 +867,7 @@ export async function createBooking(
       };
     }
 
-    const created = await prisma.appointments.create({
+    const created = await db.appointments.create({
       data: {
         clinic_id: tenant.clinicId,
         branch_id: resolvedBranchId,
@@ -893,6 +903,7 @@ export async function registerPatientAndCreateBooking(
 ): Promise<RegisterPatientResult> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     const perms = await resolveBookingPermissions(tenant);
 
     if (perms.roleScope === "patient" || !perms.canCreate) {
@@ -906,7 +917,7 @@ export async function registerPatientAndCreateBooking(
       return { error: "Invalid appointment date and time." };
     }
 
-    const doctorRecord = await prisma.profiles.findFirst({
+    const doctorRecord = await db.profiles.findFirst({
       where: {
         id: doctorId,
         tenant_id: tenant.clinicId,
@@ -933,6 +944,7 @@ export async function registerPatientAndCreateBooking(
 
     if (data.appointment.catalog_item_id) {
       const isCatalogValid = await validateActiveCatalogItem(
+        db,
         tenant.clinicId,
         data.appointment.catalog_item_id,
       );
@@ -945,6 +957,7 @@ export async function registerPatientAndCreateBooking(
     }
 
     const conflict = await hasActiveDoctorConflict({
+      db,
       clinicId: tenant.clinicId,
       doctorId,
       targetDate: appointmentDate,
@@ -991,6 +1004,7 @@ export async function updateBooking(
 ): Promise<BookingActionResult<BookingDetail>> {
   try {
     const tenant = await requireTenantInfo();
+  const db = getTenantDb(tenant.schemaName);
     const rawPerms = await resolveBookingPermissions(tenant);
 
     const parsed = bookingUpdateSchema.safeParse(input);
@@ -1000,7 +1014,7 @@ export async function updateBooking(
 
     const perms = narrowBookingPermissions(rawPerms, parsed.data.scope);
 
-    const existing = await prisma.appointments.findFirst({
+    const existing = await db.appointments.findFirst({
       where: {
         id: parsed.data.id,
         ...buildRoleScopeWhere(tenant, perms, { enforceActiveBranch: false }),
@@ -1095,7 +1109,7 @@ export async function updateBooking(
 
     let targetSlotDuration = SLOT_INTERVAL_MINUTES;
     if ((isDoctorChanging || shouldCheckSchedule) && targetDoctorId) {
-      const doctorRecord = await prisma.profiles.findFirst({
+      const doctorRecord = await db.profiles.findFirst({
         where: {
           id: targetDoctorId,
           tenant_id: tenant.clinicId,
@@ -1127,7 +1141,7 @@ export async function updateBooking(
     }
 
     if (isBranchChanging && data.branch_id) {
-      const linkedBranch = await prisma.clinic_branches.findFirst({
+      const linkedBranch = await db.clinic_branches.findFirst({
         where: {
           clinic_id: tenant.clinicId,
           branch_id: data.branch_id,
@@ -1141,6 +1155,7 @@ export async function updateBooking(
 
     if (isCatalogItemChanging && data.catalog_item_id) {
       const isCatalogValid = await validateActiveCatalogItem(
+        db,
         tenant.clinicId,
         data.catalog_item_id,
       );
@@ -1154,6 +1169,7 @@ export async function updateBooking(
 
     if (shouldCheckSchedule && targetDoctorId) {
       const conflict = await hasActiveDoctorConflict({
+        db,
         clinicId: tenant.clinicId,
         doctorId: targetDoctorId,
         targetDate: nextDate,
@@ -1184,7 +1200,7 @@ export async function updateBooking(
       }
     }
 
-    const updated = await prisma.appointments.update({
+    const updated = await db.appointments.update({
       where: { id: existing.id },
       data: updateData,
       include: BOOKING_DETAIL_INCLUDE,

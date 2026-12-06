@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { prismaCore } from "@/lib/db/core-prisma";
 import { requireAppOwner } from "@/lib/app-owner-auth";
 import {
   AppOwnerDashboardClient,
@@ -17,36 +17,58 @@ export default async function AppOwnerDashboard() {
     totalUsers,
     activeSubscriptions,
     plansCount,
-    pendingClinics,
+    pendingTenants,
     plansWithCounts,
   ] = await Promise.all([
-    prisma.clinics.count(),
-    prisma.clinics.count({ where: { status: "under_review" } }),
-    prisma.clinics.count({ where: { status: { in: ["active", "trial"] } } }),
-    prisma.clinics.count({
-      where: { status: { in: ["suspended", "rejected"] } },
+    prismaCore.tenants.count(),
+    prismaCore.tenants.count({
+      where: { status: { in: ["pending_approval", "provisioning"] } },
     }),
-    prisma.profiles.count(),
-    prisma.tenant_subscriptions.count({ where: { status: "active" } }),
-    prisma.subscription_plans.count({ where: { status: "active" } }),
-    prisma.clinics.findMany({
-      where: { status: "under_review" },
+    prismaCore.tenants.count({ where: { status: "active" } }),
+    prismaCore.tenants.count({
+      where: { status: { in: ["suspended", "rejected", "archived"] } },
+    }),
+    prismaCore.users.count(),
+    prismaCore.tenant_subscriptions.count({
+      where: { status: { in: ["active", "trial"] } },
+    }),
+    prismaCore.subscription_plans.count({
+      where: { status: "active", deleted_at: null },
+    }),
+    prismaCore.tenants.findMany({
+      where: { status: "pending_approval" },
       include: {
-        staff_profiles: {
-          where: { role: "owner" },
-          take: 1,
+        owner: {
           select: {
-            auth_user_id: true,
             full_name: true,
             email: true,
             phone: true,
+          },
+        },
+        registration: {
+          include: {
+            requested_plan: {
+              select: {
+                id: true,
+                name: true,
+                billing_period: true,
+                price: true,
+                currency: true,
+                default_grace_days: true,
+              },
+            },
+          },
+        },
+        subscription: {
+          include: {
+            plan: { select: { id: true, name: true } },
           },
         },
       },
       orderBy: { created_at: "desc" },
       take: 5,
     }),
-    prisma.subscription_plans.findMany({
+    prismaCore.subscription_plans.findMany({
       where: { deleted_at: null, status: "active" },
       select: {
         id: true,
@@ -63,54 +85,51 @@ export default async function AppOwnerDashboard() {
     }),
   ]);
 
-  const pendingOwnerAuthIds = Array.from(
-    new Set(
-      pendingClinics
-        .map((c) => c.auth_user_id ?? c.staff_profiles[0]?.auth_user_id ?? null)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-
-  const pendingSubs =
-    pendingOwnerAuthIds.length > 0
-      ? await prisma.tenant_subscriptions.findMany({
-          where: { tenant_id: { in: pendingOwnerAuthIds } },
-          include: { plan: { select: { id: true, name: true } } },
-        })
-      : [];
-
-  const subByOwnerAuthId = new Map(pendingSubs.map((s) => [s.tenant_id, s]));
-
-  const pendingQueue: DashboardPendingTenant[] = pendingClinics.map((clinic) => {
-    const ownerProfile = clinic.staff_profiles[0] ?? null;
-    const ownerAuthId = clinic.auth_user_id ?? ownerProfile?.auth_user_id ?? null;
-    const sub = ownerAuthId ? (subByOwnerAuthId.get(ownerAuthId) ?? null) : null;
+  const pendingQueue: DashboardPendingTenant[] = pendingTenants.map((tenant) => {
+    const reg = tenant.registration;
+    const sub = tenant.subscription;
+    const requestedPlan = reg?.requested_plan ?? null;
 
     return {
-      id: clinic.id,
-      name: clinic.name,
-      status: clinic.status,
-      request_ref: clinic.request_ref,
-      created_at: clinic.created_at.toISOString(),
-      email: clinic.email,
-      phone: clinic.phone,
-      owner: ownerProfile
+      id: tenant.id,
+      name: reg?.clinic_name || tenant.tenant_name,
+      status: tenant.status,
+      request_ref: reg?.request_ref ?? null,
+      created_at: tenant.created_at.toISOString(),
+      email: tenant.contact_email ?? reg?.applicant_email ?? null,
+      phone: tenant.contact_phone ?? reg?.applicant_phone ?? null,
+      owner: tenant.owner
         ? {
-            full_name: ownerProfile.full_name,
-            email: ownerProfile.email,
-            phone: ownerProfile.phone,
+            full_name: tenant.owner.full_name ?? reg?.applicant_name ?? null,
+            email: tenant.owner.email ?? reg?.applicant_email ?? null,
+            phone: tenant.owner.phone ?? reg?.applicant_phone ?? null,
           }
-        : null,
+        : reg
+          ? {
+              full_name: reg.applicant_name,
+              email: reg.applicant_email,
+              phone: reg.applicant_phone,
+            }
+          : null,
       initialSubscription: sub
         ? {
             plan_id: sub.plan_id,
-            plan_name: sub.plan?.name ?? null,
-            billing_cycle: sub.billing_cycle,
+            plan_name: sub.plan?.name ?? requestedPlan?.name ?? null,
+            billing_cycle: String(sub.billing_cycle),
             price: Number(sub.price),
             currency: sub.currency,
             grace_period_days: sub.grace_period_days,
           }
-        : null,
+        : requestedPlan
+          ? {
+              plan_id: requestedPlan.id,
+              plan_name: requestedPlan.name,
+              billing_cycle: String(requestedPlan.billing_period),
+              price: Number(requestedPlan.price),
+              currency: requestedPlan.currency,
+              grace_period_days: requestedPlan.default_grace_days,
+            }
+          : null,
     };
   });
 
