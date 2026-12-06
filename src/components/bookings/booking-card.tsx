@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { hasAnyBookingMutationCapability } from "@/lib/booking-rules";
 import { cn } from "@/lib/utils";
 import type { BookingItem, BookingRoleScope } from "@/types/booking.types";
 import type { AppointmentStatus } from "@/types/staff.types";
@@ -72,6 +73,7 @@ export function BookingCard({
       : t("unassignedDoctor");
 
   const { capabilities } = booking;
+  const hasActions = hasAnyBookingMutationCapability(capabilities);
 
   return (
     <Card
@@ -185,59 +187,71 @@ export function BookingCard({
             </Button>
           )}
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("actionsLabel")}
-                disabled={isUpdating}
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onOpen(booking.id, "view")}>
-                <Eye className="me-2 h-4 w-4" />
-                {t("actionView")}
-              </DropdownMenuItem>
-              {capabilities.canEditDetails && (
-                <DropdownMenuItem onClick={() => onOpen(booking.id, "edit")}>
-                  <Pencil className="me-2 h-4 w-4" />
-                  {t("actionEdit")}
-                </DropdownMenuItem>
-              )}
-              {capabilities.canCheckIn && (
-                <DropdownMenuItem
-                  onClick={() => onStatusTransition(booking.id, "checked_in")}
+          {hasActions ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("actionsLabel")}
+                  disabled={isUpdating}
                 >
-                  <LogIn className="me-2 h-4 w-4" />
-                  {t("actionCheckIn")}
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onOpen(booking.id, "view")}>
+                  <Eye className="me-2 h-4 w-4" />
+                  {t("actionView")}
                 </DropdownMenuItem>
-              )}
-              {capabilities.canComplete && (
-                <DropdownMenuItem
-                  onClick={() => onStatusTransition(booking.id, "completed")}
-                >
-                  <CheckCircle2 className="me-2 h-4 w-4" />
-                  {t("actionComplete")}
-                </DropdownMenuItem>
-              )}
-              {capabilities.canCancel && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={() => onRequestCancel(booking.id)}
-                  >
-                    <XCircle className="me-2 h-4 w-4" />
-                    {t("actionCancel")}
+                {capabilities.canEditDetails && (
+                  <DropdownMenuItem onClick={() => onOpen(booking.id, "edit")}>
+                    <Pencil className="me-2 h-4 w-4" />
+                    {t("actionEdit")}
                   </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                )}
+                {capabilities.canCheckIn && (
+                  <DropdownMenuItem
+                    onClick={() => onStatusTransition(booking.id, "checked_in")}
+                  >
+                    <LogIn className="me-2 h-4 w-4" />
+                    {t("actionCheckIn")}
+                  </DropdownMenuItem>
+                )}
+                {capabilities.canComplete && (
+                  <DropdownMenuItem
+                    onClick={() => onStatusTransition(booking.id, "completed")}
+                  >
+                    <CheckCircle2 className="me-2 h-4 w-4" />
+                    {t("actionComplete")}
+                  </DropdownMenuItem>
+                )}
+                {capabilities.canCancel && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => onRequestCancel(booking.id)}
+                    >
+                      <XCircle className="me-2 h-4 w-4" />
+                      {t("actionCancel")}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onOpen(booking.id, "view")}
+            >
+              <Eye className="me-1.5 h-3.5 w-3.5" />
+              {t("actionView")}
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>

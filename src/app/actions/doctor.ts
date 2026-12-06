@@ -1,5 +1,6 @@
 "use server";
 
+import { buildAppointmentDateWhere } from "@/lib/appointments/date-filter";
 import { getTenantDb, runWithTenantSchema } from "@/lib/db/tenant-context";
 import { requireTenantInfo } from "@/lib/auth";
 import { auditService } from "@/features/rbac/services/audit.service";
@@ -169,12 +170,18 @@ export async function getDoctorDashboardStats() {
 }
 
 export interface DoctorAppointmentsFilter {
-  /** Quick date scope. Ignored when a specific `date` is provided. */
+  /** Quick date scope. Ignored when a specific `date` or range is provided. */
   mode?: "today" | "upcoming" | "all";
-  /** A specific calendar day (ISO string); overrides `mode`. */
+  /** A specific calendar day (`YYYY-MM-DD` or ISO); overrides `mode`. */
   date?: string;
+  /** Inclusive range start (`YYYY-MM-DD`). */
+  from?: string;
+  /** Inclusive range end (`YYYY-MM-DD`). */
+  to?: string;
   /** Concrete appointment status; omit or "all" for no status filter. */
   status?: string;
+  /** Search term matching patient name/phone, notes, or service name. */
+  search?: string;
 }
 
 export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
@@ -191,29 +198,49 @@ export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
     deleted_at: null,
   };
 
-  const { mode = "all", date, status } = filter ?? {};
+  const { mode = "all", date, from, to, status, search } = filter ?? {};
 
-  if (date) {
-    const start = new Date(date);
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(date);
-    end.setHours(23, 59, 59, 999);
-    where.appointment_date = { gte: start, lt: end };
-  } else if (mode === "today") {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-    where.appointment_date = { gte: start, lt: end };
-  } else if (mode === "upcoming") {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    where.appointment_date = { gte: start };
+  const dateWhere = buildAppointmentDateWhere({
+    mode,
+    date,
+    from,
+    to,
+    upcomingFromStartOfDay: true,
+  });
+  if (dateWhere) {
+    where.appointment_date = dateWhere;
   }
 
   if (status && status !== "all") {
     where.status = status;
   }
+
+  const trimmedSearch = search?.trim();
+  if (trimmedSearch) {
+    where.OR = [
+      { notes: { contains: trimmedSearch, mode: "insensitive" } },
+      {
+        patients: {
+          OR: [
+            { first_name: { contains: trimmedSearch, mode: "insensitive" } },
+            { last_name: { contains: trimmedSearch, mode: "insensitive" } },
+            { phone: { contains: trimmedSearch, mode: "insensitive" } },
+          ],
+        },
+      },
+      {
+        billing_catalog_items: {
+          OR: [
+            { name_en: { contains: trimmedSearch, mode: "insensitive" } },
+            { name_ar: { contains: trimmedSearch, mode: "insensitive" } },
+          ],
+        },
+      },
+    ];
+  }
+
+  const orderDir =
+    date || (!from && !to && mode !== "all") ? "asc" : "desc";
 
   const rows = await db.appointments.findMany({
     where,
@@ -237,8 +264,8 @@ export async function getDoctorAppointments(filter?: DoctorAppointmentsFilter) {
         select: CATALOG_ITEM_SELECT,
       },
     },
-    orderBy: { appointment_date: "asc" },
-    take: 50,
+    orderBy: { appointment_date: orderDir },
+    take: 150,
   });
 
   return rows.map(({ billing_catalog_items, ...rest }) => ({

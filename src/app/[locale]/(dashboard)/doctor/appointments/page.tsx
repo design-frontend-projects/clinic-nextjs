@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { LiveBadge } from "@/components/ui/live-badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
@@ -29,25 +30,14 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Link } from "@/i18n/routing";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AddLabRequestDialog } from "@/components/doctor/add-lab-request-dialog";
 import { BookingDetailSheet } from "@/components/bookings/booking-detail-sheet";
-import {
-  AppointmentDateFilter,
-  DEFAULT_APPT_FILTER,
-  type ApptDateFilter,
-} from "@/components/appointments/appointment-date-filter";
+import { AppointmentFiltersBar } from "@/components/appointments/appointment-filters-bar";
+import { useAppointmentFilterParams } from "@/hooks/use-appointment-filter-params";
 import { useLocale, useTranslations } from "next-intl";
-
 
 type Patient = {
   id: string;
@@ -67,16 +57,41 @@ type Appointment = {
   catalogItem?: DoctorAppointmentCatalogItem | null;
 };
 
-export default function DoctorAppointmentsPage() {
+function DoctorAppointmentsSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <Skeleton className="h-28 w-full rounded-[var(--radius-card)]" />
+      <Skeleton className="h-72 w-full rounded-[var(--radius-card)]" />
+    </div>
+  );
+}
+
+function DoctorAppointmentsContent() {
   const t = useTranslations("pages.doctor.appointments");
   const tGender = useTranslations("enums.gender");
   const tCat = useTranslations("admin.billing.categories");
   const locale = useLocale();
   const queryClient = useQueryClient();
 
-  const [dateFilter, setDateFilter] =
-    useState<ApptDateFilter>(DEFAULT_APPT_FILTER);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const {
+    searchInput,
+    setSearchInput,
+    debouncedSearch,
+    statusFilter,
+    setStatusFilter,
+    dateFilter,
+    setDateFilter,
+    hasActiveFilters,
+    resetFilters,
+  } = useAppointmentFilterParams({
+    defaultDateMode: "today",
+    allowDoctorFilter: false,
+  });
+
   const [labRequestFor, setLabRequestFor] = useState<{
     appointmentId: string;
     patientName: string;
@@ -108,12 +123,20 @@ export default function DoctorAppointmentsPage() {
     refetch,
     isFetching,
   } = useQuery({
-    queryKey: ["doctor-appointments", dateFilter, statusFilter],
+    queryKey: [
+      "doctor-appointments",
+      dateFilter,
+      statusFilter,
+      debouncedSearch,
+    ],
     queryFn: () =>
       getDoctorAppointments({
         mode: dateFilter.mode,
         date: dateFilter.date,
+        from: dateFilter.from,
+        to: dateFilter.to,
         status: statusFilter,
+        search: debouncedSearch || undefined,
       }),
     refetchInterval: 30_000,
   });
@@ -149,7 +172,9 @@ export default function DoctorAppointmentsPage() {
               </p>
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <span className="capitalize">
-                  {row.original.patients?.gender ? tGender(row.original.patients.gender.toLowerCase()) : tGender("unknown")}
+                  {row.original.patients?.gender
+                    ? tGender(row.original.patients.gender.toLowerCase())
+                    : tGender("unknown")}
                 </span>
                 {row.original.patients?.date_of_birth && (
                   <>
@@ -279,7 +304,9 @@ export default function DoctorAppointmentsPage() {
                   title={t("tipViewLabs")}
                 >
                   <TestTube className="h-4 w-4 md:mr-2" />
-                  <span className="hidden md:inline font-semibold">{t("actionViewLabs")}</span>
+                  <span className="hidden md:inline font-semibold">
+                    {t("actionViewLabs")}
+                  </span>
                   {activeLabs.length > 0 && (
                     <span
                       className={
@@ -288,7 +315,9 @@ export default function DoctorAppointmentsPage() {
                           : "ml-1.5 inline-flex items-center justify-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
                       }
                     >
-                      {unconfirmedCount > 0 ? unconfirmedCount : activeLabs.length}
+                      {unconfirmedCount > 0
+                        ? unconfirmedCount
+                        : activeLabs.length}
                     </span>
                   )}
                 </Button>
@@ -308,7 +337,9 @@ export default function DoctorAppointmentsPage() {
                 }
               >
                 <FlaskConical className="h-4 w-4 md:mr-2" />
-                <span className="hidden md:inline font-semibold">{t("actionLabRequest")}</span>
+                <span className="hidden md:inline font-semibold">
+                  {t("actionLabRequest")}
+                </span>
               </Button>
 
               {isCheckedIn ? (
@@ -320,7 +351,8 @@ export default function DoctorAppointmentsPage() {
                     size="sm"
                     className="hidden md:flex rounded-lg hover:bg-accent-green-soft hover:text-accent-green font-semibold transition-all"
                   >
-                    {t("actionConsultation")} <ChevronRight className="ml-2 h-4 w-4" />
+                    {t("actionConsultation")}{" "}
+                    <ChevronRight className="ml-2 h-4 w-4" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -339,7 +371,9 @@ export default function DoctorAppointmentsPage() {
                     className="hidden md:flex rounded-lg opacity-40 cursor-not-allowed"
                     title={gateTooltip}
                   >
-                    <span className="font-semibold">{t("actionConsultation")}</span>
+                    <span className="font-semibold">
+                      {t("actionConsultation")}
+                    </span>
                     <ChevronRight className="ml-2 h-4 w-4" />
                   </Button>
                   <Button
@@ -376,32 +410,32 @@ export default function DoctorAppointmentsPage() {
             </h1>
             <LiveBadge />
           </div>
-          <p className="text-muted-foreground">
-            {t("subtitle")}
-          </p>
+          <p className="text-muted-foreground">{t("subtitle")}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <AppointmentDateFilter value={dateFilter} onChange={setDateFilter} />
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-40 rounded-xl bg-card/50 border-border/50 shadow-sm backdrop-blur-md">
-              <SelectValue placeholder={t("filterPlaceholder")} />
-            </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              <SelectItem value="all">{t("statusAll")}</SelectItem>
-              <SelectItem value="scheduled">{t("statusScheduled")}</SelectItem>
-              <SelectItem value="checked_in">{t("statusCheckedIn")}</SelectItem>
-              <SelectItem value="completed">{t("statusCompleted")}</SelectItem>
-              <SelectItem value="cancelled">{t("statusCancelled")}</SelectItem>
-              <SelectItem value="no_show">{t("statusNoShow")}</SelectItem>
-            </SelectContent>
-          </Select>
+      </div>
+
+      <AppointmentFiltersBar
+        searchValue={searchInput}
+        onSearchChange={setSearchInput}
+        searchPlaceholder={t("searchPlaceholder")}
+        statusValue={statusFilter}
+        onStatusChange={setStatusFilter}
+        statusPlaceholder={t("filterPlaceholder")}
+        allStatusesLabel={t("statusAll")}
+        showDoctorFilter={false}
+        dateFilter={dateFilter}
+        onDateFilterChange={setDateFilter}
+        hasActiveFilters={hasActiveFilters}
+        onReset={resetFilters}
+        resetLabel={t("resetFilters")}
+        resultsCountLabel={t("resultsCount", { count: appointments.length })}
+        rightSlot={
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={isFetching}
             aria-label={t("refresh")}
-            className="rounded-xl bg-card/50 border-border/50 shadow-sm backdrop-blur-md"
             onClick={() => {
               void queryClient.invalidateQueries({
                 queryKey: APPOINTMENT_KEYS.doctor,
@@ -416,8 +450,8 @@ export default function DoctorAppointmentsPage() {
               {isFetching ? t("refreshing") : t("refresh")}
             </span>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       <div className="rounded-2xl border border-border/40 bg-card/30 p-4 backdrop-blur-md shadow-sm">
         <DataTable columns={columns} data={appointments as Appointment[]} />
@@ -447,5 +481,13 @@ export default function DoctorAppointmentsPage() {
         />
       )}
     </motion.div>
+  );
+}
+
+export default function DoctorAppointmentsPage() {
+  return (
+    <Suspense fallback={<DoctorAppointmentsSkeleton />}>
+      <DoctorAppointmentsContent />
+    </Suspense>
   );
 }

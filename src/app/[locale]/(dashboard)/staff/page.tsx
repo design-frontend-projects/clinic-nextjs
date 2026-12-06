@@ -158,7 +158,12 @@ export default function StaffDashboard() {
   const { data: appointments = [] } = useQuery({
     queryKey: ["staff-appointments", apptFilter],
     queryFn: () =>
-      getStaffAppointments({ range: apptFilter.mode, date: apptFilter.date }),
+      getStaffAppointments({
+        range: apptFilter.mode,
+        date: apptFilter.date,
+        from: apptFilter.from,
+        to: apptFilter.to,
+      }),
   });
 
   const { pendingIds, checkIn, complete, markNoShow, undoCheckIn, cancel } =

@@ -212,6 +212,21 @@ export function computeBookingCapabilities({
   branchLocked,
   now = new Date(),
 }: ComputeCapabilitiesParams): BookingCapabilities {
+  if (status === "completed") {
+    return {
+      canEditDetails: false,
+      canReschedule: false,
+      canChangeDoctor: false,
+      canChangeBranch: false,
+      canCancel: false,
+      canCheckIn: false,
+      canComplete: false,
+      canMarkNoShow: false,
+      canOverrideTerminal: false,
+      lockReason: "completed",
+    };
+  }
+
   const isTerminal = TERMINAL_BOOKING_STATUSES.has(status);
 
   if (isTerminal) {
@@ -223,7 +238,7 @@ export function computeBookingCapabilities({
         canChangeBranch: !branchLocked,
         canCancel: status !== "cancelled",
         canCheckIn: true,
-        canComplete: status !== "completed",
+        canComplete: true,
         canMarkNoShow: status !== "no_show",
         canOverrideTerminal: true,
         lockReason: null,
@@ -333,6 +348,22 @@ export function computeBookingCapabilities({
     canOverrideTerminal: true,
     lockReason: null,
   };
+}
+
+/**
+ * Returns true if the user has at least one mutation or status transition
+ * capability on this booking (false when the row is strictly view-only).
+ */
+export function hasAnyBookingMutationCapability(
+  caps: BookingCapabilities,
+): boolean {
+  return (
+    caps.canEditDetails ||
+    caps.canCheckIn ||
+    caps.canComplete ||
+    caps.canMarkNoShow ||
+    caps.canCancel
+  );
 }
 
 /**

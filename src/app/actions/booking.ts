@@ -11,6 +11,11 @@ import {
   type RegisterPatientResult,
 } from "@/lib/appointment-service";
 import {
+  COMPLETED_APPOINTMENT_LOCKED_ERROR,
+  buildAppointmentDateWhere,
+  parseCalendarDate,
+} from "@/lib/appointments/date-filter";
+import {
   SLOT_INTERVAL_MINUTES,
   TERMINAL_BOOKING_STATUSES,
   applyBookingScopeRestriction,
@@ -71,8 +76,8 @@ function todayBounds(): { start: Date; end: Date } {
 }
 
 function dayBounds(dateIso: string): { start: Date; end: Date } | null {
-  const parsed = new Date(dateIso);
-  if (Number.isNaN(parsed.getTime())) return null;
+  const parsed = parseCalendarDate(dateIso);
+  if (!parsed) return null;
   const start = new Date(parsed);
   start.setHours(0, 0, 0, 0);
   const end = new Date(parsed);
@@ -173,6 +178,7 @@ function buildRoleScopeWhere(
     return {
       clinic_id: tenant.clinicId,
       patient_id: perms.patientId ?? "",
+      deleted_at: null,
     };
   }
   const branchFilter =
@@ -183,11 +189,13 @@ function buildRoleScopeWhere(
     return {
       clinic_id: tenant.clinicId,
       doctor_id: tenant.profileId,
+      deleted_at: null,
       ...branchFilter,
     };
   }
   return {
     clinic_id: tenant.clinicId,
+    deleted_at: null,
     ...branchFilter,
   };
 }
@@ -513,17 +521,13 @@ export async function getBookings(
   const now = new Date();
 
   const range = cleanFilters.range ?? (perms.roleScope === "patient" ? "upcoming" : "today");
-  let dateWhere: Prisma.DateTimeFilter | undefined;
-  if (cleanFilters.date) {
-    const bounds = dayBounds(cleanFilters.date);
-    if (bounds) {
-      dateWhere = { gte: bounds.start, lte: bounds.end };
-    }
-  } else if (range === "today") {
-    dateWhere = { gte: todayStart, lte: todayEnd };
-  } else if (range === "upcoming") {
-    dateWhere = { gte: now };
-  }
+  const dateWhere = buildAppointmentDateWhere({
+    mode: range,
+    date: cleanFilters.date,
+    from: cleanFilters.from,
+    to: cleanFilters.to,
+    now,
+  });
 
   const searchTerm = cleanFilters.search?.trim();
   const filteredWhere: Prisma.appointmentsWhereInput = {
@@ -569,7 +573,11 @@ export async function getBookings(
       : {}),
   };
 
-  const orderDir = cleanFilters.date || range !== "all" ? "asc" : "desc";
+  const orderDir =
+    cleanFilters.date ||
+    (!cleanFilters.from && !cleanFilters.to && range !== "all")
+      ? "asc"
+      : "desc";
 
   const [
     rows,
@@ -1065,6 +1073,13 @@ export async function updateBooking(
       isDateChanging ||
       isNotesChanging;
 
+    const nextStatus = (data.status ?? existing.status) as AppointmentStatus;
+    const isStatusChanging = data.status !== undefined && data.status !== existing.status;
+
+    if (existing.status === "completed" && (isDetailEdit || isStatusChanging)) {
+      return { error: COMPLETED_APPOINTMENT_LOCKED_ERROR };
+    }
+
     if (isDetailEdit && !capabilities.canEditDetails) {
       return { error: "This booking can no longer be modified." };
     }
@@ -1078,8 +1093,6 @@ export async function updateBooking(
       return { error: "Cannot reschedule an appointment into the past." };
     }
 
-    const nextStatus = (data.status ?? existing.status) as AppointmentStatus;
-    const isStatusChanging = data.status !== undefined && data.status !== existing.status;
     if (isStatusChanging) {
       if (nextStatus === "cancelled" && !capabilities.canCancel) {
         return { error: "You cannot cancel this booking." };

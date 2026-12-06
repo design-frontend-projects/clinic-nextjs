@@ -22,6 +22,10 @@ import {
 } from "@/types/staff.types";
 import type { CreateAppointmentWithPatientData } from "@/types/appointment.types";
 import {
+  COMPLETED_APPOINTMENT_LOCKED_ERROR,
+  buildAppointmentDateWhere,
+} from "@/lib/appointments/date-filter";
+import {
   createAppointmentForScope,
   registerPatientWithAppointmentForScope,
   type AppointmentScope,
@@ -52,15 +56,6 @@ function todayRange(): { start: Date; end: Date } {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const end = new Date();
-  end.setHours(23, 59, 59, 999);
-  return { start, end };
-}
-
-/** Local-day [start, end] window for a specific calendar date (ISO string). */
-function dayRange(dateIso: string): { start: Date; end: Date } {
-  const start = new Date(dateIso);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(dateIso);
   end.setHours(23, 59, 59, 999);
   return { start, end };
 }
@@ -312,53 +307,41 @@ export async function getStaffDashboardStats(): Promise<StaffDashboardStats> {
 /** Date scope for the staff appointment list: a whole day, today, or today+future. */
 export type StaffAppointmentRange = "all" | "today" | "upcoming";
 
-/**
- * Resolve the `appointment_date` filter. A specific `date` (a picked calendar
- * day) takes precedence over `range`. `upcoming` means today + future
- * (`appointment_date >= now`); `today` is the current local day.
- */
-function appointmentDateWhere(
-  range: StaffAppointmentRange,
-  date?: string,
-): { gte?: Date; lt?: Date; lte?: Date } | undefined {
-  if (date) {
-    const { start, end } = dayRange(date);
-    return { gte: start, lte: end };
-  }
-  if (range === "today") {
-    const { start, end } = todayRange();
-    return { gte: start, lte: end };
-  }
-  if (range === "upcoming") {
-    return { gte: new Date() };
-  }
-  return undefined;
-}
-
 /** Branch-scoped appointment list for the staff booking-central page. */
 export async function getStaffAppointments(filters?: {
   status?: string;
   range?: StaffAppointmentRange;
   date?: string;
+  from?: string;
+  to?: string;
 }): Promise<StaffAppointmentRow[]> {
   const tenant = await requireTenantInfo();
   const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.read");
 
   const range = filters?.range ?? "all";
-  const dateWhere = appointmentDateWhere(range, filters?.date);
+  const dateWhere = buildAppointmentDateWhere({
+    mode: range,
+    date: filters?.date,
+    from: filters?.from,
+    to: filters?.to,
+  });
 
   const where = {
     ...scopedWhere(tenant),
+    deleted_at: null,
     ...(filters?.status && filters.status !== "all"
       ? { status: filters.status as AppointmentStatus }
       : {}),
     ...(dateWhere ? { appointment_date: dateWhere } : {}),
   };
 
-  // Chronological (soonest first) when scoped to a date/today/upcoming;
-  // newest first when browsing the full history.
-  const orderDir = filters?.date || range !== "all" ? "asc" : "desc";
+  // Chronological (soonest first) when scoped to a single date/today/upcoming;
+  // newest first when browsing the full history or a custom range.
+  const orderDir =
+    filters?.date || (!filters?.from && !filters?.to && range !== "all")
+      ? "asc"
+      : "desc";
 
   const rows = await db.appointments.findMany({
     where,
@@ -463,6 +446,18 @@ export async function checkInStaffAppointment(id: string) {
   const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.create");
 
+  const existing = await db.appointments.findFirst({
+    where: { id, clinic_id: tenant.clinicId, deleted_at: null },
+    select: { id: true, status: true },
+  });
+
+  if (!existing) {
+    throw new Error("Appointment not found");
+  }
+  if (existing.status === "completed") {
+    throw new Error(COMPLETED_APPOINTMENT_LOCKED_ERROR);
+  }
+
   const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },
     data: { status: "checked_in", checked_in_at: new Date() },
@@ -484,6 +479,18 @@ export async function updateStaffAppointmentStatus(
   await requirePermission(
     status === "cancelled" ? "appointment.cancel" : "appointment.create",
   );
+
+  const existing = await db.appointments.findFirst({
+    where: { id, clinic_id: tenant.clinicId, deleted_at: null },
+    select: { id: true, status: true },
+  });
+
+  if (!existing) {
+    throw new Error("Appointment not found");
+  }
+  if (existing.status === "completed") {
+    throw new Error(COMPLETED_APPOINTMENT_LOCKED_ERROR);
+  }
 
   const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },

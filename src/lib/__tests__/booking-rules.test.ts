@@ -3,6 +3,7 @@ import {
   applyBookingScopeRestriction,
   buildDayTimeSlots,
   computeBookingCapabilities,
+  hasAnyBookingMutationCapability,
   hasDoctorSlotConflict,
   isDoctorWorkingOnDay,
   normalizeDoctorAvailability,
@@ -171,22 +172,51 @@ describe("computeBookingCapabilities", () => {
     }
   });
 
-  it("allows admin override on terminal statuses", () => {
-    const caps = computeBookingCapabilities({
-      roleScope: "admin",
-      status: "completed",
-      appointmentDate: pastDate,
-      canCreatePermission: true,
-      canCancelPermission: true,
-      branchLocked: false,
-      now,
-    });
+  it("locks completed appointments strictly to view-only for ALL roles including admin/owner", () => {
+    for (const roleScope of ["admin", "doctor", "staff", "patient"] as const) {
+      const caps = computeBookingCapabilities({
+        roleScope,
+        status: "completed",
+        appointmentDate: pastDate,
+        canCreatePermission: true,
+        canCancelPermission: true,
+        branchLocked: false,
+        now,
+      });
 
-    expect(caps.canEditDetails).toBe(true);
-    expect(caps.canOverrideTerminal).toBe(true);
-    expect(caps.canCheckIn).toBe(true);
-    expect(caps.canCancel).toBe(true);
-    expect(caps.lockReason).toBeNull();
+      expect(caps.canEditDetails).toBe(false);
+      expect(caps.canReschedule).toBe(false);
+      expect(caps.canChangeDoctor).toBe(false);
+      expect(caps.canChangeBranch).toBe(false);
+      expect(caps.canCancel).toBe(false);
+      expect(caps.canCheckIn).toBe(false);
+      expect(caps.canComplete).toBe(false);
+      expect(caps.canMarkNoShow).toBe(false);
+      expect(caps.canOverrideTerminal).toBe(false);
+      expect(caps.lockReason).toBe("completed");
+      expect(hasAnyBookingMutationCapability(caps)).toBe(false);
+    }
+  });
+
+  it("allows admin override on cancelled and no_show statuses", () => {
+    for (const status of ["cancelled", "no_show"] as const) {
+      const caps = computeBookingCapabilities({
+        roleScope: "admin",
+        status,
+        appointmentDate: pastDate,
+        canCreatePermission: true,
+        canCancelPermission: true,
+        branchLocked: false,
+        now,
+      });
+
+      expect(caps.canEditDetails).toBe(true);
+      expect(caps.canOverrideTerminal).toBe(true);
+      expect(caps.canCheckIn).toBe(true);
+      expect(caps.canCancel).toBe(status !== "cancelled");
+      expect(caps.lockReason).toBeNull();
+      expect(hasAnyBookingMutationCapability(caps)).toBe(true);
+    }
   });
 });
 

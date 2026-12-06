@@ -12,6 +12,7 @@ import {
   type CreatePatientInput,
   type CreatePatientResult,
 } from "@/types/patient.types";
+import { COMPLETED_APPOINTMENT_LOCKED_ERROR } from "@/lib/appointments/date-filter";
 import {
   createAppointmentForScope,
   registerPatientWithAppointmentForScope,
@@ -339,7 +340,10 @@ export async function getAppointments(filters?: {
   const tenant = await requireTenantInfo();
   const db = getTenantDb(tenant.schemaName);
 
-  const where: Record<string, unknown> = { clinic_id: tenant.clinicId };
+  const where: Record<string, unknown> = {
+    clinic_id: tenant.clinicId,
+    deleted_at: null,
+  };
 
   if (filters?.status && filters.status !== "all") {
     where.status = filters.status;
@@ -385,15 +389,35 @@ export async function updateAppointmentStatus(id: string, status: string) {
   const db = getTenantDb(tenant.schemaName);
   await requirePermission("appointment.manage");
 
+  const existing = await db.appointments.findFirst({
+    where: { id, clinic_id: tenant.clinicId, deleted_at: null },
+    select: { id: true, status: true },
+  });
+
+  if (!existing) {
+    throw new Error("Appointment not found");
+  }
+
+  if (existing.status === "completed") {
+    throw new Error(COMPLETED_APPOINTMENT_LOCKED_ERROR);
+  }
+
+  const nextStatus = status as
+    | "scheduled"
+    | "checked_in"
+    | "completed"
+    | "cancelled"
+    | "no_show";
+
   const appointment = await db.appointments.update({
     where: { id, clinic_id: tenant.clinicId },
     data: {
-      status: status as
-        | "scheduled"
-        | "checked_in"
-        | "completed"
-        | "cancelled"
-        | "no_show",
+      status: nextStatus,
+      ...(nextStatus === "checked_in" && existing.status !== "checked_in"
+        ? { checked_in_at: new Date() }
+        : nextStatus === "scheduled" && existing.status === "checked_in"
+          ? { checked_in_at: null }
+          : {}),
     },
   });
 

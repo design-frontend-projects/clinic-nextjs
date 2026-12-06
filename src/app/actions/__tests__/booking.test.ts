@@ -40,6 +40,7 @@ import { requireTenantInfo } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { requireCurrentPatient } from "@/lib/patient-auth";
 import { revalidatePath } from "next/cache";
+import { COMPLETED_APPOINTMENT_LOCKED_ERROR } from "@/lib/appointments/date-filter";
 import {
   cancelBooking,
   createBooking,
@@ -369,12 +370,42 @@ describe("booking server actions", () => {
     expect(prismaMock.appointments.update).not.toHaveBeenCalled();
   });
 
-  it("allows admin to override a completed booking status", async () => {
+  it("blocks admin/owner from editing, reopening, checking in, or cancelling a completed booking", async () => {
+    mockRequireTenant.mockResolvedValue(
+      makeTenant({ role: "admin", branchId: null, branchLocked: false }),
+    );
+    prismaMock.appointments.findFirst.mockResolvedValue(
+      makeAppointmentRow({ status: "completed" }),
+    );
+
+    const detail = await getBookingById(BOOKING_ID);
+    expect(detail?.capabilities.canEditDetails).toBe(false);
+    expect(detail?.capabilities.canOverrideTerminal).toBe(false);
+    expect(detail?.capabilities.lockReason).toBe("completed");
+
+    const editRes = await updateBooking({
+      id: BOOKING_ID,
+      notes: "Should be blocked",
+    });
+    expect(editRes).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
+
+    const reopenRes = await updateBooking({
+      id: BOOKING_ID,
+      status: "scheduled",
+    });
+    expect(reopenRes).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
+
+    const cancelRes = await cancelBooking(BOOKING_ID);
+    expect(cancelRes).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
+    expect(prismaMock.appointments.update).not.toHaveBeenCalled();
+  });
+
+  it("allows admin to override cancelled and no_show booking statuses", async () => {
     mockRequireTenant.mockResolvedValue(
       makeTenant({ role: "admin", branchId: null, branchLocked: false }),
     );
     prismaMock.appointments.findFirst
-      .mockResolvedValueOnce(makeAppointmentRow({ status: "completed" }))
+      .mockResolvedValueOnce(makeAppointmentRow({ status: "cancelled" }))
       .mockResolvedValueOnce(null);
     prismaMock.appointments.update.mockResolvedValue(
       makeAppointmentRow({ status: "scheduled" }),
@@ -439,7 +470,11 @@ describe("booking server actions", () => {
     const detail = await getBookingById(BOOKING_ID);
     expect(detail?.id).toBe(BOOKING_ID);
     const getWhere = prismaMock.appointments.findFirst.mock.calls[0]?.[0]?.where;
-    expect(getWhere).toEqual({ id: BOOKING_ID, clinic_id: CLINIC_ID });
+    expect(getWhere).toEqual({
+      id: BOOKING_ID,
+      clinic_id: CLINIC_ID,
+      deleted_at: null,
+    });
     expect(getWhere).not.toHaveProperty("branch_id");
 
     const updated = await updateBooking({
@@ -449,7 +484,11 @@ describe("booking server actions", () => {
     expect("success" in updated && updated.success).toBe(true);
     const updateFindWhere =
       prismaMock.appointments.findFirst.mock.calls[1]?.[0]?.where;
-    expect(updateFindWhere).toEqual({ id: BOOKING_ID, clinic_id: CLINIC_ID });
+    expect(updateFindWhere).toEqual({
+      id: BOOKING_ID,
+      clinic_id: CLINIC_ID,
+      deleted_at: null,
+    });
     expect(updateFindWhere).not.toHaveProperty("branch_id");
   });
 
@@ -468,6 +507,7 @@ describe("booking server actions", () => {
       id: BOOKING_ID,
       clinic_id: CLINIC_ID,
       branch_id: BRANCH_ID,
+      deleted_at: null,
     });
 
     await updateBooking({ id: BOOKING_ID, notes: "Branch scoped" });
@@ -477,6 +517,7 @@ describe("booking server actions", () => {
       id: BOOKING_ID,
       clinic_id: CLINIC_ID,
       branch_id: BRANCH_ID,
+      deleted_at: null,
     });
   });
 
@@ -759,7 +800,7 @@ describe("booking server actions", () => {
       notes: "Should be blocked",
       scope: "doctor",
     });
-    expect(editRes).toEqual({ error: "This booking can no longer be modified." });
+    expect(editRes).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
 
     const reopenRes = await updateBooking({
       id: BOOKING_ID,
@@ -767,11 +808,11 @@ describe("booking server actions", () => {
       scope: "doctor",
     });
     expect(reopenRes).toEqual({
-      error: "Only administrators can reopen a closed booking.",
+      error: COMPLETED_APPOINTMENT_LOCKED_ERROR,
     });
 
     const cancelRes = await cancelBooking(BOOKING_ID, { scope: "doctor" });
-    expect(cancelRes).toEqual({ error: "You cannot cancel this booking." });
+    expect(cancelRes).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
     expect(prismaMock.appointments.update).not.toHaveBeenCalled();
   });
 
@@ -793,8 +834,37 @@ describe("booking server actions", () => {
       notes: "Cannot edit completed",
     });
 
-    expect(res).toEqual({ error: "This booking can no longer be modified." });
+    expect(res).toEqual({ error: COMPLETED_APPOINTMENT_LOCKED_ERROR });
     expect(prismaMock.appointments.update).not.toHaveBeenCalled();
+  });
+
+  it("filters getBookings by custom from/to date range with desc ordering", async () => {
+    mockRequireTenant.mockResolvedValue(
+      makeTenant({ role: "admin", branchId: null, branchLocked: false }),
+    );
+    prismaMock.appointments.findMany.mockResolvedValue([]);
+    prismaMock.appointments.count.mockResolvedValue(0);
+    prismaMock.appointments.groupBy.mockResolvedValue([]);
+
+    await getBookings({
+      range: "all",
+      from: "2026-12-01",
+      to: "2026-12-07",
+    });
+
+    expect(prismaMock.appointments.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          clinic_id: CLINIC_ID,
+          deleted_at: null,
+          appointment_date: {
+            gte: new Date(2026, 11, 1, 0, 0, 0, 0),
+            lte: new Date(2026, 11, 7, 23, 59, 59, 999),
+          },
+        }),
+        orderBy: { appointment_date: "desc" },
+      }),
+    );
   });
 
   it("prevents staff without permissions and patients from escalating privileges via scope='doctor'", async () => {

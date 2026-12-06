@@ -191,6 +191,8 @@ export const bookingFiltersSchema = z.object({
   status: z.string().optional(),
   range: z.enum(["today", "upcoming", "all"]).optional(),
   date: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
   doctorId: z.string().optional(),
   search: z.string().optional(),
 });

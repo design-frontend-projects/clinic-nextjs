@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -20,10 +20,8 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Table2,
   UserCheck,
-  X,
   XCircle,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -36,17 +34,16 @@ import {
   getBookings,
   updateBooking,
 } from "@/app/actions/booking";
+import { useAppointmentFilterParams } from "@/hooks/use-appointment-filter-params";
 import {
   APPOINTMENT_KEYS,
   useAppointmentsRealtime,
 } from "@/lib/appointments/use-appointments-realtime";
+import { hasAnyBookingMutationCapability } from "@/lib/booking-rules";
 import type { BookingItem, BookingRoleScope } from "@/types/booking.types";
 import type { AppointmentStatus } from "@/types/staff.types";
 
-import {
-  AppointmentDateFilter,
-  type ApptDateFilter,
-} from "@/components/appointments/appointment-date-filter";
+import { AppointmentFiltersBar } from "@/components/appointments/appointment-filters-bar";
 import { BookingCard } from "@/components/bookings/booking-card";
 import { BookingCreateDialog } from "@/components/bookings/booking-create-dialog";
 import { BookingDetailSheet } from "@/components/bookings/booking-detail-sheet";
@@ -71,15 +68,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { LiveBadge } from "@/components/ui/live-badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -89,18 +78,8 @@ interface BookingHubClientProps {
   variant?: "shared" | "staff";
 }
 
-const STATUS_OPTIONS = [
-  "all",
-  "scheduled",
-  "checked_in",
-  "completed",
-  "cancelled",
-  "no_show",
-] as const;
-
 export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) {
   const t = useTranslations("pages.booking");
-  const tStatus = useTranslations("enums.status");
   const tCat = useTranslations("admin.billing.categories");
   const locale = useLocale();
   const router = useRouter();
@@ -109,12 +88,6 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
   const queryClient = useQueryClient();
 
   const [viewMode, setViewMode] = useState<"agenda" | "table" | "slots">("agenda");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [doctorFilter, setDoctorFilter] = useState<string>("all");
-  const [dateFilterOverride, setDateFilterOverride] =
-    useState<ApptDateFilter | null>(null);
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const [sheetState, setSheetState] = useState<{
     id: string | null;
@@ -128,11 +101,6 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
   } | null>(null);
   const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchInput.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
   const { data: context, isLoading: isContextLoading } = useQuery({
     queryKey: ["booking-context"],
     queryFn: () => getBookingContext(),
@@ -140,13 +108,25 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
 
   useAppointmentsRealtime(context?.clinicId);
 
-  const defaultDateFilter: ApptDateFilter = useMemo(
-    () => ({
-      mode: context?.roleScope === "patient" ? "upcoming" : "today",
-    }),
-    [context?.roleScope],
-  );
-  const effectiveDateFilter = dateFilterOverride ?? defaultDateFilter;
+  const defaultDateMode = context?.roleScope === "patient" ? "upcoming" : "today";
+  const allowDoctorFilter = (context?.roleScope ?? "staff") !== "doctor";
+
+  const {
+    searchInput,
+    setSearchInput,
+    debouncedSearch,
+    statusFilter,
+    setStatusFilter,
+    doctorFilter,
+    setDoctorFilter,
+    dateFilter,
+    setDateFilter,
+    hasActiveFilters,
+    resetFilters,
+  } = useAppointmentFilterParams({
+    defaultDateMode,
+    allowDoctorFilter,
+  });
 
   const { data: bookingsResult, isLoading: isBookingsLoading } = useQuery({
     queryKey: [
@@ -154,8 +134,10 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
       {
         status: statusFilter,
         doctorId: doctorFilter,
-        range: effectiveDateFilter.mode,
-        date: effectiveDateFilter.date,
+        range: dateFilter.mode,
+        date: dateFilter.date,
+        from: dateFilter.from,
+        to: dateFilter.to,
         search: debouncedSearch,
       },
     ],
@@ -163,8 +145,10 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
       getBookings({
         status: statusFilter,
         doctorId: doctorFilter,
-        range: effectiveDateFilter.mode,
-        date: effectiveDateFilter.date,
+        range: dateFilter.mode,
+        date: dateFilter.date,
+        from: dateFilter.from,
+        to: dateFilter.to,
         search: debouncedSearch || undefined,
       }),
     enabled: Boolean(context),
@@ -291,21 +275,6 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
     return Array.from(groups.entries());
   }, [items, t]);
 
-  const hasActiveFilters =
-    statusFilter !== "all" ||
-    doctorFilter !== "all" ||
-    Boolean(debouncedSearch) ||
-    Boolean(effectiveDateFilter.date) ||
-    effectiveDateFilter.mode !== defaultDateFilter.mode;
-
-  function resetFilters() {
-    setStatusFilter("all");
-    setDoctorFilter("all");
-    setSearchInput("");
-    setDebouncedSearch("");
-    setDateFilterOverride(null);
-  }
-
   const columns: ColumnDef<BookingItem>[] = useMemo(() => {
     const cols: ColumnDef<BookingItem>[] = [
       {
@@ -425,6 +394,7 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
         cell: ({ row }) => {
           const item = row.original;
           const { capabilities } = item;
+          const hasActions = hasAnyBookingMutationCapability(capabilities);
           return (
             <div className="flex items-center justify-end gap-1">
               <Button
@@ -447,72 +417,74 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
                   {t("btnEdit")}
                 </Button>
               )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("actionsLabel")}
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={() => handleOpenSheet(item.id, "view")}
-                  >
-                    <Eye className="me-2 h-4 w-4" />
-                    {t("actionView")}
-                  </DropdownMenuItem>
-                  {capabilities.canEditDetails && (
-                    <DropdownMenuItem
-                      onClick={() => handleOpenSheet(item.id, "edit")}
+              {hasActions && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("actionsLabel")}
                     >
-                      <Pencil className="me-2 h-4 w-4" />
-                      {t("actionEdit")}
-                    </DropdownMenuItem>
-                  )}
-                  {capabilities.canCheckIn && (
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
                     <DropdownMenuItem
-                      onClick={() =>
-                        transitionMutation.mutate({
-                          id: item.id,
-                          status: "checked_in",
-                        })
-                      }
+                      onClick={() => handleOpenSheet(item.id, "view")}
                     >
-                      <LogIn className="me-2 h-4 w-4" />
-                      {t("actionCheckIn")}
+                      <Eye className="me-2 h-4 w-4" />
+                      {t("actionView")}
                     </DropdownMenuItem>
-                  )}
-                  {capabilities.canComplete && (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        transitionMutation.mutate({
-                          id: item.id,
-                          status: "completed",
-                        })
-                      }
-                    >
-                      <CheckCircle2 className="me-2 h-4 w-4" />
-                      {t("actionComplete")}
-                    </DropdownMenuItem>
-                  )}
-                  {capabilities.canCancel && (
-                    <>
-                      <DropdownMenuSeparator />
+                    {capabilities.canEditDetails && (
                       <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onClick={() => setPendingCancelId(item.id)}
+                        onClick={() => handleOpenSheet(item.id, "edit")}
                       >
-                        <XCircle className="me-2 h-4 w-4" />
-                        {t("actionCancel")}
+                        <Pencil className="me-2 h-4 w-4" />
+                        {t("actionEdit")}
                       </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    )}
+                    {capabilities.canCheckIn && (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          transitionMutation.mutate({
+                            id: item.id,
+                            status: "checked_in",
+                          })
+                        }
+                      >
+                        <LogIn className="me-2 h-4 w-4" />
+                        {t("actionCheckIn")}
+                      </DropdownMenuItem>
+                    )}
+                    {capabilities.canComplete && (
+                      <DropdownMenuItem
+                        onClick={() =>
+                          transitionMutation.mutate({
+                            id: item.id,
+                            status: "completed",
+                          })
+                        }
+                      >
+                        <CheckCircle2 className="me-2 h-4 w-4" />
+                        {t("actionComplete")}
+                      </DropdownMenuItem>
+                    )}
+                    {capabilities.canCancel && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onClick={() => setPendingCancelId(item.id)}
+                        >
+                          <XCircle className="me-2 h-4 w-4" />
+                          {t("actionCancel")}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
           );
         },
@@ -590,127 +562,63 @@ export function BookingHubClient({ variant = "shared" }: BookingHubClientProps) 
       </div>
 
       {/* Filter Bar */}
-      <Card className="py-0">
-        <CardContent className="space-y-4 p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-1 flex-wrap items-center gap-3">
-              {/* Search */}
-              <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder={t("searchPlaceholder")}
-                  className="ps-9 pe-8"
-                />
-                {searchInput && (
-                  <button
-                    type="button"
-                    aria-label={t("clearSearch")}
-                    onClick={() => {
-                      setSearchInput("");
-                      setDebouncedSearch("");
-                    }}
-                    className="absolute end-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Status filter */}
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-44">
-                  <SelectValue placeholder={t("statusFilterPlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {STATUS_OPTIONS.map((st) => (
-                    <SelectItem key={st} value={st}>
-                      {st === "all" ? t("allStatuses") : tStatus(st)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {/* Doctor filter */}
-              {roleScope !== "doctor" && context.doctors.length > 0 && (
-                <Select value={doctorFilter} onValueChange={setDoctorFilter}>
-                  <SelectTrigger className="w-48">
-                    <SelectValue placeholder={t("doctorFilterPlaceholder")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t("allDoctors")}</SelectItem>
-                    {context.doctors.map((doctor) => (
-                      <SelectItem key={doctor.id} value={doctor.id}>
-                        {doctor.fullName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {/* View mode toggle */}
-            <div className="flex items-center gap-2 self-end lg:self-auto">
-              {hasActiveFilters && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetFilters}
-                >
-                  <RotateCcw className="me-1.5 h-3.5 w-3.5" />
-                  {t("resetFilters")}
-                </Button>
-              )}
-              <div className="inline-flex rounded-[var(--radius-button)] border border-hairline bg-canvas-soft p-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={viewMode === "agenda" ? "default" : "ghost"}
-                  onClick={() => setViewMode("agenda")}
-                  className="h-8 px-3"
-                >
-                  <LayoutGrid className="me-1.5 h-3.5 w-3.5" />
-                  {t("viewAgenda")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={viewMode === "table" ? "default" : "ghost"}
-                  onClick={() => setViewMode("table")}
-                  className="h-8 px-3"
-                >
-                  <Table2 className="me-1.5 h-3.5 w-3.5" />
-                  {t("viewTable")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={viewMode === "slots" ? "default" : "ghost"}
-                  onClick={() => setViewMode("slots")}
-                  className="h-8 px-3"
-                >
-                  <Clock className="me-1.5 h-3.5 w-3.5" />
-                  {t("viewSlots")}
-                </Button>
-              </div>
-            </div>
+      <AppointmentFiltersBar
+        searchValue={searchInput}
+        onSearchChange={setSearchInput}
+        searchPlaceholder={t("searchPlaceholder")}
+        clearSearchLabel={t("clearSearch")}
+        statusValue={statusFilter}
+        onStatusChange={setStatusFilter}
+        statusPlaceholder={t("statusFilterPlaceholder")}
+        allStatusesLabel={t("allStatuses")}
+        showDoctorFilter={roleScope !== "doctor"}
+        doctorValue={doctorFilter}
+        onDoctorChange={setDoctorFilter}
+        doctors={context.doctors}
+        doctorPlaceholder={t("doctorFilterPlaceholder")}
+        allDoctorsLabel={t("allDoctors")}
+        dateFilter={dateFilter}
+        onDateFilterChange={setDateFilter}
+        showDateFilter={viewMode !== "slots"}
+        hasActiveFilters={hasActiveFilters}
+        onReset={resetFilters}
+        resetLabel={t("resetFilters")}
+        resultsCountLabel={t("resultsCount", { count: items.length })}
+        rightSlot={
+          <div className="inline-flex rounded-[var(--radius-button)] border border-hairline bg-canvas-soft p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "agenda" ? "default" : "ghost"}
+              onClick={() => setViewMode("agenda")}
+              className="h-8 px-3"
+            >
+              <LayoutGrid className="me-1.5 h-3.5 w-3.5" />
+              {t("viewAgenda")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "table" ? "default" : "ghost"}
+              onClick={() => setViewMode("table")}
+              className="h-8 px-3"
+            >
+              <Table2 className="me-1.5 h-3.5 w-3.5" />
+              {t("viewTable")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "slots" ? "default" : "ghost"}
+              onClick={() => setViewMode("slots")}
+              className="h-8 px-3"
+            >
+              <Clock className="me-1.5 h-3.5 w-3.5" />
+              {t("viewSlots")}
+            </Button>
           </div>
-
-          {viewMode !== "slots" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
-              <AppointmentDateFilter
-                value={effectiveDateFilter}
-                onChange={(next) => setDateFilterOverride(next)}
-              />
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {t("resultsCount", { count: items.length })}
-              </span>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        }
+      />
 
       {/* Main Content */}
       {viewMode === "slots" ? (
