@@ -1,0 +1,1051 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma-core"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["clinic_core", "public"]
+}
+
+// ============================================================================
+// clinic_core — Centralized SaaS Platform Schema
+// Modules:
+//   A. Platform Administration & Unified Permission Catalog
+//   B. Tenant Registry, Registrations, Memberships & Onboarding History
+//   C. Subscription Plans, Features, Tenant Subscriptions & Entitlements
+//   D. Platform Billing, Taxes, Discounts, Invoices, Payments & Refunds
+//   E. Tenant Provisioning Jobs, Steps & Schema Migration Ledger
+//   F. Global Reference Data (Currencies, Countries & Cities)
+// Plus shared read-only catalog: public.specialties
+// ============================================================================
+
+enum CoreUserStatus {
+  active
+  inactive
+  blocked
+
+  @@schema("clinic_core")
+}
+
+enum PlatformAdminRole {
+  platform_owner
+  super_admin
+  platform_admin
+  billing_admin
+  support
+
+  @@schema("clinic_core")
+}
+
+enum PermissionScope {
+  platform
+  tenant
+
+  @@schema("clinic_core")
+}
+
+enum TenantStatus {
+  pending_approval
+  provisioning
+  active
+  suspended
+  rejected
+  archived
+
+  @@schema("clinic_core")
+}
+
+enum TenantApprovalStatus {
+  pending
+  info_requested
+  approved
+  rejected
+
+  @@schema("clinic_core")
+}
+
+enum TenantProvisioningStatus {
+  not_started
+  queued
+  running
+  completed
+  failed
+
+  @@schema("clinic_core")
+}
+
+enum TenantMembershipRole {
+  owner
+  admin
+  doctor
+  staff
+  receptionist
+  pharmacist
+  patient
+
+  @@schema("clinic_core")
+}
+
+enum TenantMembershipStatus {
+  invited
+  active
+  inactive
+  blocked
+
+  @@schema("clinic_core")
+}
+
+enum BillingPeriod {
+  monthly
+  quarterly
+  semi_annual
+  annual
+  lifetime
+
+  @@schema("clinic_core")
+}
+
+enum PlanStatus {
+  active
+  inactive
+  archived
+
+  @@schema("clinic_core")
+}
+
+enum SubscriptionStatus {
+  pending_approval
+  trial
+  active
+  past_due
+  grace_period
+  expired
+  suspended
+  cancelled
+
+  @@schema("clinic_core")
+}
+
+enum PlatformInvoiceStatus {
+  draft
+  open
+  paid
+  partially_paid
+  overdue
+  void
+  refunded
+
+  @@schema("clinic_core")
+}
+
+enum PlatformPaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+
+  @@schema("clinic_core")
+}
+
+enum PaymentMethodType {
+  bank_transfer
+  card
+  cash
+  cheque
+  online
+
+  @@schema("clinic_core")
+}
+
+enum DiscountType {
+  fixed
+  percentage
+
+  @@schema("clinic_core")
+}
+
+enum RefundStatus {
+  pending
+  succeeded
+  failed
+
+  @@schema("clinic_core")
+}
+
+enum ProvisioningJobType {
+  initial_provision
+  retry_provision
+  upgrade_schema
+  verify_schema
+
+  @@schema("clinic_core")
+}
+
+enum ProvisioningJobStatus {
+  queued
+  running
+  completed
+  failed
+  cancelled
+
+  @@schema("clinic_core")
+}
+
+enum ProvisioningStepStatus {
+  pending
+  running
+  completed
+  failed
+  skipped
+
+  @@schema("clinic_core")
+}
+
+enum TenantMigrationStatus {
+  applying
+  applied
+  failed
+  rolled_back
+
+  @@schema("clinic_core")
+}
+
+enum CurrencySymbolPosition {
+  before
+  after
+
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module A: Platform Administration & Global Permission Catalog
+// ----------------------------------------------------------------------------
+
+model users {
+  id                     String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auth_user_id           String                      @unique @db.Uuid
+  email                  String                      @unique
+  full_name              String?
+  phone                  String?
+  avatar_url             String?
+  is_platform_admin      Boolean                     @default(false)
+  platform_role          PlatformAdminRole?
+  status                 CoreUserStatus              @default(active)
+  created_at             DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  owned_tenants          tenants[]                   @relation("tenant_owner")
+  tenant_memberships     tenant_memberships[]
+  platform_user_roles    platform_user_roles[]
+  platform_audit_logs    platform_audit_logs[]
+  onboarding_events      tenant_onboarding_history[]
+  sent_notifications     platform_notifications[]    @relation("platform_notification_sender")
+  received_notifications platform_notifications[]    @relation("platform_notification_recipient")
+  reviewed_registrations tenant_registrations[]      @relation("registration_reviewer")
+
+  @@index([status])
+  @@index([is_platform_admin])
+  @@schema("clinic_core")
+}
+
+model permission_categories {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String        @unique
+  description String?
+  is_active   Boolean       @default(true)
+  created_at  DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime      @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at  DateTime?     @db.Timestamptz(6)
+  created_by  String?       @db.Uuid
+  updated_by  String?       @db.Uuid
+  permissions permissions[]
+
+  @@schema("clinic_core")
+}
+
+model permission_groups {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String        @unique
+  description String?
+  is_active   Boolean       @default(true)
+  created_at  DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime      @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at  DateTime?     @db.Timestamptz(6)
+  created_by  String?       @db.Uuid
+  updated_by  String?       @db.Uuid
+  permissions permissions[]
+
+  @@schema("clinic_core")
+}
+
+model permissions {
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                      String                      @unique
+  description               String?
+  scope                     PermissionScope             @default(tenant)
+  category_id               String?                     @db.Uuid
+  group_id                  String?                     @db.Uuid
+  is_active                 Boolean                     @default(true)
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at                DateTime?                   @db.Timestamptz(6)
+  created_by                String?                     @db.Uuid
+  updated_by                String?                     @db.Uuid
+  category                  permission_categories?      @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  group                     permission_groups?          @relation(fields: [group_id], references: [id], onDelete: SetNull)
+  platform_role_permissions platform_role_permissions[]
+
+  @@index([scope, is_active])
+  @@schema("clinic_core")
+}
+
+model platform_roles {
+  id               String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String                      @unique
+  description      String?
+  is_system        Boolean                     @default(false)
+  is_active        Boolean                     @default(true)
+  created_at       DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at       DateTime?                   @db.Timestamptz(6)
+  created_by       String?                     @db.Uuid
+  updated_by       String?                     @db.Uuid
+  role_permissions platform_role_permissions[]
+  user_roles       platform_user_roles[]
+
+  @@schema("clinic_core")
+}
+
+model platform_role_permissions {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id       String         @db.Uuid
+  permission_id String         @db.Uuid
+  is_deny       Boolean        @default(false)
+  is_active     Boolean        @default(true)
+  created_at    DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
+  created_by    String?        @db.Uuid
+  role          platform_roles @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission    permissions    @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@unique([role_id, permission_id])
+  @@schema("clinic_core")
+}
+
+model platform_user_roles {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String         @db.Uuid
+  role_id    String         @db.Uuid
+  is_active  Boolean        @default(true)
+  created_at DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at DateTime       @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at DateTime?      @db.Timestamptz(6)
+  created_by String?        @db.Uuid
+  user       users          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role       platform_roles @relation(fields: [role_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, role_id])
+  @@index([user_id, is_active])
+  @@schema("clinic_core")
+}
+
+model platform_audit_logs {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String?  @db.Uuid
+  actor_user_id String?  @db.Uuid
+  actor_email   String?
+  action        String
+  entity_type   String?
+  entity_id     String?  @db.Uuid
+  old_values    Json?
+  new_values    Json?
+  ip_address    String?  @db.VarChar(45)
+  user_agent    String?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  tenant        tenants? @relation(fields: [tenant_id], references: [id], onDelete: SetNull)
+  actor         users?   @relation(fields: [actor_user_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@index([action, created_at(sort: Desc)])
+  @@index([actor_user_id, created_at(sort: Desc)])
+  @@schema("clinic_core")
+}
+
+model platform_settings {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key          String   @unique
+  value        Json
+  value_type   String   @default("json")
+  category     String   @default("general")
+  description  String?
+  is_sensitive Boolean  @default(false)
+  updated_by   String?  @db.Uuid
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@index([category])
+  @@schema("clinic_core")
+}
+
+model platform_notifications {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String?   @db.Uuid
+  group_id          String    @db.Uuid
+  sender_user_id    String?   @db.Uuid
+  recipient_user_id String    @db.Uuid
+  title             String
+  body              String
+  category          String?
+  priority          String    @default("normal")
+  deep_link         String?
+  status            String    @default("unread")
+  read_at           DateTime? @db.Timestamptz(6)
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant            tenants?  @relation(fields: [tenant_id], references: [id], onDelete: SetNull)
+  sender            users?    @relation("platform_notification_sender", fields: [sender_user_id], references: [id], onDelete: SetNull)
+  recipient         users     @relation("platform_notification_recipient", fields: [recipient_user_id], references: [id], onDelete: Cascade)
+
+  @@unique([group_id, recipient_user_id])
+  @@index([recipient_user_id, status])
+  @@index([tenant_id])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module B: Tenant Registry, Registrations, Memberships & Onboarding History
+// ----------------------------------------------------------------------------
+
+model tenants {
+  id                      String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_code             String                         @unique @db.VarChar(32)
+  slug                    String                         @unique @db.VarChar(64)
+  custom_domain           String?                        @unique
+  tenant_name             String
+  owner_user_id           String                         @db.Uuid
+  schema_name             String?                        @unique @db.VarChar(63)
+  status                  TenantStatus                   @default(pending_approval)
+  approval_status         TenantApprovalStatus           @default(pending)
+  provisioning_status     TenantProvisioningStatus       @default(not_started)
+  subscription_status     SubscriptionStatus             @default(pending_approval)
+  schema_version          String?                        @db.VarChar(64)
+  contact_email           String?
+  contact_phone           String?
+  country                 String?                        @db.VarChar(64)
+  country_id              String?                        @db.Uuid
+  city_id                 String?                        @db.Uuid
+  default_currency_id     String?                        @db.Uuid
+  address                 String?
+  business_info           Json?
+  suspension_reason       String?
+  created_at              DateTime                       @default(now()) @db.Timestamptz(6)
+  approved_at             DateTime?                      @db.Timestamptz(6)
+  provisioned_at          DateTime?                      @db.Timestamptz(6)
+  activated_at            DateTime?                      @db.Timestamptz(6)
+  suspended_at            DateTime?                      @db.Timestamptz(6)
+  created_by              String?                        @db.Uuid
+  updated_at              DateTime                       @default(now()) @updatedAt @db.Timestamptz(6)
+  owner                   users                          @relation("tenant_owner", fields: [owner_user_id], references: [id], onDelete: Restrict)
+  country_ref             countries?                     @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  city_ref                cities?                        @relation(fields: [city_id], references: [id], onDelete: SetNull)
+  default_currency        currencies?                    @relation("tenant_default_currency", fields: [default_currency_id], references: [id], onDelete: SetNull)
+  registration            tenant_registrations?
+  memberships             tenant_memberships[]
+  onboarding_history      tenant_onboarding_history[]
+  subscription            tenant_subscriptions?
+  entitlement_overrides   tenant_entitlement_overrides[]
+  billing_invoices        billing_invoices[]
+  billing_payment_methods billing_payment_methods[]
+  billing_payments        billing_payments[]
+  billing_refunds         billing_refunds[]
+  failed_payments         failed_payment_attempts[]
+  provisioning_jobs       provisioning_jobs[]
+  applied_migrations      tenant_applied_migrations[]
+  audit_logs              platform_audit_logs[]
+  notifications           platform_notifications[]
+
+  @@index([owner_user_id])
+  @@index([status, approval_status])
+  @@index([provisioning_status])
+  @@index([country_id])
+  @@index([city_id])
+  @@index([default_currency_id])
+  @@schema("clinic_core")
+}
+
+model tenant_registrations {
+  id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id               String             @unique @db.Uuid
+  request_ref             String             @unique @db.VarChar(32)
+  schema_name             String?            @unique @db.VarChar(63)
+  requested_plan_id       String             @db.Uuid
+  specialty_id            String?            @db.Uuid
+  applicant_name          String
+  applicant_email         String
+  applicant_phone         String?
+  clinic_name             String
+  registration_number     String?
+  country                 String?            @db.VarChar(64)
+  country_id              String?            @db.Uuid
+  city_id                 String?            @db.Uuid
+  address                 String?
+  business_info           Json?
+  additional_info_request String?
+  applicant_response      String?
+  reviewed_by             String?            @db.Uuid
+  reviewed_at             DateTime?          @db.Timestamptz(6)
+  rejection_reason        String?
+  created_at              DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant                  tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  requested_plan          subscription_plans @relation(fields: [requested_plan_id], references: [id], onDelete: Restrict)
+  reviewer                users?             @relation("registration_reviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  country_ref             countries?         @relation(fields: [country_id], references: [id], onDelete: SetNull)
+  city_ref                cities?            @relation(fields: [city_id], references: [id], onDelete: SetNull)
+
+  @@index([applicant_email])
+  @@index([requested_plan_id])
+  @@index([country_id])
+  @@index([city_id])
+  @@schema("clinic_core")
+}
+
+model tenant_memberships {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String                 @db.Uuid
+  tenant_id         String                 @db.Uuid
+  tenant_profile_id String?                @db.Uuid
+  role              TenantMembershipRole
+  is_primary_owner  Boolean                @default(false)
+  status            TenantMembershipStatus @default(active)
+  created_at        DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  user              users                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  tenant            tenants                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, tenant_id])
+  @@index([tenant_id, status])
+  @@index([user_id, status])
+  @@schema("clinic_core")
+}
+
+model tenant_onboarding_history {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String   @db.Uuid
+  event_type    String
+  from_status   String?
+  to_status     String?
+  actor_user_id String?  @db.Uuid
+  notes         String?
+  metadata      Json?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  tenant        tenants  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  actor         users?   @relation(fields: [actor_user_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module C: Subscription Management & Entitlements
+// ----------------------------------------------------------------------------
+
+model subscription_plans {
+  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  plan_code            String                  @unique @db.VarChar(64)
+  name                 String
+  description          String?
+  billing_period       BillingPeriod
+  trial_days           Int                     @default(14)
+  default_grace_days   Int                     @default(7)
+  price                Decimal                 @db.Decimal(10, 2)
+  currency             String                  @default("USD") @db.VarChar(8)
+  max_users            Int?
+  max_storage_mb       Int?
+  max_branches         Int?
+  max_doctors          Int?
+  max_appointments     Int?
+  max_patients         Int?
+  api_limits           Int?
+  allowed_modules      Json                    @default("[]")
+  is_public            Boolean                 @default(true)
+  status               PlanStatus              @default(active)
+  display_order        Int                     @default(0)
+  public_notes         String?
+  internal_notes       String?
+  created_at           DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime?               @db.Timestamptz(6)
+  created_by           String?                 @db.Uuid
+  updated_by           String?                 @db.Uuid
+  currency_ref         currencies              @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  features             subscription_features[]
+  tenant_subscriptions tenant_subscriptions[]
+  registrations        tenant_registrations[]
+
+  @@index([status, deleted_at, display_order])
+  @@schema("clinic_core")
+}
+
+model subscription_features {
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  plan_id       String             @db.Uuid
+  feature_name  String
+  is_enabled    Boolean            @default(true)
+  configuration Json?
+  plan          subscription_plans @relation(fields: [plan_id], references: [id], onDelete: Cascade)
+
+  @@unique([plan_id, feature_name])
+  @@schema("clinic_core")
+}
+
+model tenant_subscriptions {
+  id                String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String                        @unique @db.Uuid
+  plan_id           String                        @db.Uuid
+  status            SubscriptionStatus            @default(pending_approval)
+  billing_cycle     BillingPeriod
+  start_date        DateTime                      @db.Timestamptz(6)
+  end_date          DateTime?                     @db.Timestamptz(6)
+  trial_ends_at     DateTime?                     @db.Timestamptz(6)
+  renewal_date      DateTime?                     @db.Timestamptz(6)
+  activated_at      DateTime?                     @db.Timestamptz(6)
+  cancelled_at      DateTime?                     @db.Timestamptz(6)
+  cancel_reason     String?
+  grace_period_days Int                           @default(7)
+  price             Decimal                       @db.Decimal(10, 2)
+  discount_id       String?                       @db.Uuid
+  discount_amount   Decimal?                      @db.Decimal(10, 2)
+  tax_rate          Decimal?                      @db.Decimal(5, 2)
+  currency          String                        @default("USD") @db.VarChar(8)
+  auto_renew        Boolean                       @default(true)
+  payment_status    PlatformPaymentStatus         @default(pending)
+  payment_reference String?
+  notes             String?
+  created_at        DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime                      @default(now()) @updatedAt @db.Timestamptz(6)
+  created_by        String?                       @db.Uuid
+  updated_by        String?                       @db.Uuid
+  tenant            tenants                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  plan              subscription_plans            @relation(fields: [plan_id], references: [id], onDelete: Restrict)
+  discount          billing_discounts?            @relation(fields: [discount_id], references: [id], onDelete: SetNull)
+  currency_ref      currencies                    @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  history           tenant_subscription_history[]
+  billing_invoices  billing_invoices[]
+  billing_payments  billing_payments[]
+
+  @@index([plan_id])
+  @@index([status, end_date])
+  @@schema("clinic_core")
+}
+
+model tenant_subscription_history {
+  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_subscription_id String               @db.Uuid
+  action                 String
+  previous_data          Json?
+  new_data               Json?
+  changed_by             String?              @db.Uuid
+  changed_at             DateTime             @default(now()) @db.Timestamptz(6)
+  subscription           tenant_subscriptions @relation(fields: [tenant_subscription_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_subscription_id, changed_at(sort: Desc)])
+  @@schema("clinic_core")
+}
+
+model tenant_entitlement_overrides {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String    @db.Uuid
+  key        String
+  value      Json
+  reason     String?
+  expires_at DateTime? @db.Timestamptz(6)
+  created_by String?   @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant     tenants   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, key])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module D: Platform Billing, Taxes, Discounts, Invoices, Payments & Refunds
+// ----------------------------------------------------------------------------
+
+model tax_configurations {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String
+  country      String?    @db.VarChar(64)
+  country_id   String?    @db.Uuid
+  rate_percent Decimal    @db.Decimal(5, 2)
+  is_inclusive Boolean    @default(false)
+  is_default   Boolean    @default(false)
+  is_active    Boolean    @default(true)
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime   @default(now()) @updatedAt @db.Timestamptz(6)
+  country_ref  countries? @relation(fields: [country_id], references: [id], onDelete: SetNull)
+
+  @@index([is_active, is_default])
+  @@index([country_id])
+  @@schema("clinic_core")
+}
+
+model billing_discounts {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String                 @unique @db.VarChar(64)
+  name              String
+  discount_type     DiscountType
+  value             Decimal                @db.Decimal(10, 2)
+  max_redemptions   Int?
+  redemptions_count Int                    @default(0)
+  valid_from        DateTime?              @db.Timestamptz(6)
+  valid_to          DateTime?              @db.Timestamptz(6)
+  is_active         Boolean                @default(true)
+  created_at        DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  subscriptions     tenant_subscriptions[]
+
+  @@index([is_active])
+  @@schema("clinic_core")
+}
+
+model billing_invoices {
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoice_number  String                    @unique @db.VarChar(64)
+  tenant_id       String                    @db.Uuid
+  subscription_id String                    @db.Uuid
+  status          PlatformInvoiceStatus     @default(draft)
+  subtotal        Decimal                   @db.Decimal(12, 2)
+  discount_amount Decimal                   @default(0) @db.Decimal(12, 2)
+  tax_amount      Decimal                   @default(0) @db.Decimal(12, 2)
+  total_amount    Decimal                   @db.Decimal(12, 2)
+  amount_paid     Decimal                   @default(0) @db.Decimal(12, 2)
+  currency        String                    @default("USD") @db.VarChar(8)
+  issue_date      DateTime                  @default(now()) @db.Timestamptz(6)
+  due_date        DateTime                  @db.Timestamptz(6)
+  paid_at         DateTime?                 @db.Timestamptz(6)
+  notes           String?
+  metadata        Json?
+  created_by      String?                   @db.Uuid
+  created_at      DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant          tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
+  subscription    tenant_subscriptions      @relation(fields: [subscription_id], references: [id], onDelete: Restrict)
+  currency_ref    currencies                @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  items           billing_invoice_items[]
+  payments        billing_payments[]
+  refunds         billing_refunds[]
+  failed_attempts failed_payment_attempts[]
+
+  @@index([tenant_id, issue_date(sort: Desc)])
+  @@index([subscription_id])
+  @@index([status, due_date])
+  @@schema("clinic_core")
+}
+
+model billing_invoice_items {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoice_id  String           @db.Uuid
+  description String
+  item_type   String           @default("subscription")
+  quantity    Int              @default(1)
+  unit_price  Decimal          @db.Decimal(12, 2)
+  total_price Decimal          @db.Decimal(12, 2)
+  created_at  DateTime         @default(now()) @db.Timestamptz(6)
+  invoice     billing_invoices @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([invoice_id])
+  @@schema("clinic_core")
+}
+
+model billing_payment_methods {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String             @db.Uuid
+  method_type PaymentMethodType
+  label       String
+  last4       String?            @db.VarChar(4)
+  details     Json?
+  is_default  Boolean            @default(false)
+  is_active   Boolean            @default(true)
+  created_at  DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant      tenants            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  payments    billing_payments[]
+
+  @@index([tenant_id, is_active])
+  @@schema("clinic_core")
+}
+
+model billing_payments {
+  id                String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoice_id        String?                  @db.Uuid
+  tenant_id         String                   @db.Uuid
+  subscription_id   String?                  @db.Uuid
+  payment_method_id String?                  @db.Uuid
+  amount            Decimal                  @db.Decimal(12, 2)
+  currency          String                   @default("USD") @db.VarChar(8)
+  status            PlatformPaymentStatus    @default(pending)
+  transaction_ref   String?
+  paid_at           DateTime?                @db.Timestamptz(6)
+  reconciled_at     DateTime?                @db.Timestamptz(6)
+  reconciled_by     String?                  @db.Uuid
+  notes             String?
+  created_at        DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime                 @default(now()) @updatedAt @db.Timestamptz(6)
+  invoice           billing_invoices?        @relation(fields: [invoice_id], references: [id], onDelete: SetNull)
+  tenant            tenants                  @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
+  subscription      tenant_subscriptions?    @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
+  payment_method    billing_payment_methods? @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
+  currency_ref      currencies               @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  refunds           billing_refunds[]
+
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@index([invoice_id])
+  @@index([subscription_id])
+  @@schema("clinic_core")
+}
+
+model billing_refunds {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payment_id   String            @db.Uuid
+  invoice_id   String?           @db.Uuid
+  tenant_id    String            @db.Uuid
+  amount       Decimal           @db.Decimal(12, 2)
+  currency     String            @default("USD") @db.VarChar(8)
+  reason       String?
+  status       RefundStatus      @default(succeeded)
+  refunded_by  String?           @db.Uuid
+  refunded_at  DateTime          @default(now()) @db.Timestamptz(6)
+  created_at   DateTime          @default(now()) @db.Timestamptz(6)
+  payment      billing_payments  @relation(fields: [payment_id], references: [id], onDelete: Restrict)
+  invoice      billing_invoices? @relation(fields: [invoice_id], references: [id], onDelete: SetNull)
+  tenant       tenants           @relation(fields: [tenant_id], references: [id], onDelete: Restrict)
+  currency_ref currencies        @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@index([payment_id])
+  @@schema("clinic_core")
+}
+
+model failed_payment_attempts {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoice_id     String?           @db.Uuid
+  tenant_id      String            @db.Uuid
+  amount         Decimal           @db.Decimal(12, 2)
+  currency       String            @default("USD") @db.VarChar(8)
+  failure_code   String?
+  failure_reason String?
+  attempt_number Int               @default(1)
+  next_retry_at  DateTime?         @db.Timestamptz(6)
+  created_at     DateTime          @default(now()) @db.Timestamptz(6)
+  invoice        billing_invoices? @relation(fields: [invoice_id], references: [id], onDelete: SetNull)
+  tenant         tenants           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  currency_ref   currencies        @relation(fields: [currency], references: [code], onUpdate: Cascade, onDelete: Restrict)
+
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@index([invoice_id])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module E: Tenant Provisioning Queue & Schema Migration Tracking
+// ----------------------------------------------------------------------------
+
+model provisioning_jobs {
+  id                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                String                   @db.Uuid
+  schema_name              String                   @db.VarChar(63)
+  job_type                 ProvisioningJobType      @default(initial_provision)
+  status                   ProvisioningJobStatus    @default(queued)
+  target_migration_version String?                  @db.VarChar(64)
+  attempt_count            Int                      @default(0)
+  max_attempts             Int                      @default(3)
+  current_step             String?                  @db.VarChar(64)
+  locked_by                String?                  @db.VarChar(128)
+  locked_at                DateTime?                @db.Timestamptz(6)
+  started_at               DateTime?                @db.Timestamptz(6)
+  completed_at             DateTime?                @db.Timestamptz(6)
+  last_error               String?
+  created_by               String?                  @db.Uuid
+  created_at               DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime                 @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant                   tenants                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  steps                    provisioning_job_steps[]
+
+  @@index([status, created_at])
+  @@index([tenant_id, created_at(sort: Desc)])
+  @@schema("clinic_core")
+}
+
+model provisioning_job_steps {
+  id            String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_id        String                 @db.Uuid
+  step_name     String                 @db.VarChar(64)
+  step_order    Int
+  status        ProvisioningStepStatus @default(pending)
+  started_at    DateTime?              @db.Timestamptz(6)
+  completed_at  DateTime?              @db.Timestamptz(6)
+  duration_ms   Int?
+  error_message String?
+  details       Json?
+  job           provisioning_jobs      @relation(fields: [job_id], references: [id], onDelete: Cascade)
+
+  @@unique([job_id, step_name])
+  @@index([job_id, step_order])
+  @@schema("clinic_core")
+}
+
+model tenant_migration_versions {
+  version            String                      @id @db.VarChar(64)
+  name               String                      @db.VarChar(255)
+  checksum           String                      @db.VarChar(64)
+  is_active          Boolean                     @default(true)
+  released_at        DateTime                    @default(now()) @db.Timestamptz(6)
+  notes              String?
+  applied_migrations tenant_applied_migrations[]
+
+  @@schema("clinic_core")
+}
+
+model tenant_applied_migrations {
+  id            String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String                    @db.Uuid
+  schema_name   String                    @db.VarChar(63)
+  version       String                    @db.VarChar(64)
+  checksum      String                    @db.VarChar(64)
+  status        TenantMigrationStatus     @default(applying)
+  applied_at    DateTime                  @default(now()) @db.Timestamptz(6)
+  duration_ms   Int?
+  error_message String?
+  tenant        tenants                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  migration     tenant_migration_versions @relation(fields: [version], references: [version], onDelete: Restrict)
+
+  @@unique([tenant_id, version])
+  @@index([version, status])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Module F: Global Reference Data (Currencies, Countries & Cities)
+// ----------------------------------------------------------------------------
+
+model currencies {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                    String                    @unique @db.VarChar(3)
+  numeric_code            String?                   @unique @db.VarChar(3)
+  name                    String
+  name_ar                 String
+  symbol                  String                    @db.VarChar(16)
+  symbol_ar               String?                   @db.VarChar(16)
+  symbol_position         CurrencySymbolPosition    @default(before)
+  decimal_digits          Int                       @default(2) @db.SmallInt
+  thousands_separator     String                    @default(",") @db.VarChar(4)
+  decimal_separator       String                    @default(".") @db.VarChar(4)
+  is_default              Boolean                   @default(false)
+  is_active               Boolean                   @default(true)
+  display_order           Int                       @default(0)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at              DateTime?                 @db.Timestamptz(6)
+  created_by              String?                   @db.Uuid
+  updated_by              String?                   @db.Uuid
+  countries               countries[]
+  tenants_default         tenants[]                 @relation("tenant_default_currency")
+  subscription_plans      subscription_plans[]
+  tenant_subscriptions    tenant_subscriptions[]
+  billing_invoices        billing_invoices[]
+  billing_payments        billing_payments[]
+  billing_refunds         billing_refunds[]
+  failed_payment_attempts failed_payment_attempts[]
+
+  // Note: partial unique index `currencies_single_default_uq` enforces a single active default currency in PostgreSQL.
+  @@index([is_active, deleted_at, display_order, code])
+  @@schema("clinic_core")
+}
+
+model countries {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  iso2                 String                 @unique @db.VarChar(2)
+  iso3                 String                 @unique @db.VarChar(3)
+  numeric_code         String?                @unique @db.VarChar(3)
+  name                 String
+  name_ar              String
+  native_name          String?
+  phone_code           String                 @db.VarChar(16)
+  flag_emoji           String?                @db.VarChar(16)
+  region               String?                @db.VarChar(64)
+  subregion            String?                @db.VarChar(64)
+  default_currency_id  String?                @db.Uuid
+  default_timezone     String?                @db.VarChar(64)
+  latitude             Decimal?               @db.Decimal(9, 6)
+  longitude            Decimal?               @db.Decimal(9, 6)
+  is_active            Boolean                @default(true)
+  display_order        Int                    @default(0)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime?              @db.Timestamptz(6)
+  created_by           String?                @db.Uuid
+  updated_by           String?                @db.Uuid
+  default_currency     currencies?            @relation(fields: [default_currency_id], references: [id], onDelete: SetNull)
+  cities               cities[]
+  tenants              tenants[]
+  tenant_registrations tenant_registrations[]
+  tax_configurations   tax_configurations[]
+
+  @@index([is_active, deleted_at, display_order, name])
+  @@index([default_currency_id])
+  @@index([region, subregion])
+  @@schema("clinic_core")
+}
+
+model cities {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  country_id           String                 @db.Uuid
+  slug                 String                 @db.VarChar(128)
+  name                 String
+  name_ar              String
+  state_region         String?                @db.VarChar(128)
+  state_region_ar      String?                @db.VarChar(128)
+  latitude             Decimal                @db.Decimal(9, 6)
+  longitude            Decimal                @db.Decimal(9, 6)
+  timezone             String?                @db.VarChar(64)
+  postal_code_prefix   String?                @db.VarChar(16)
+  is_capital           Boolean                @default(false)
+  is_active            Boolean                @default(true)
+  display_order        Int                    @default(0)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime?              @db.Timestamptz(6)
+  created_by           String?                @db.Uuid
+  updated_by           String?                @db.Uuid
+  country              countries              @relation(fields: [country_id], references: [id], onDelete: Restrict)
+  tenants              tenants[]
+  tenant_registrations tenant_registrations[]
+
+  @@unique([country_id, slug])
+  @@index([country_id, is_active, deleted_at, display_order, name])
+  @@index([latitude, longitude])
+  @@schema("clinic_core")
+}
+
+// ----------------------------------------------------------------------------
+// Global Read-Only Reference Catalog (public.specialties)
+// ----------------------------------------------------------------------------
+
+model specialties {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String   @unique
+  name_ar       String?
+  description   String?
+  diagram_key   String   @default("general_body")
+  is_active     Boolean  @default(true)
+  display_order Int      @default(0)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @default(now()) @updatedAt
+  created_by    String?  @db.Uuid
+  updated_by    String?  @db.Uuid
+
+  @@index([is_active])
+  @@schema("public")
+}

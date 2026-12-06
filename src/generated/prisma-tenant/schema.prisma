@@ -1,0 +1,1519 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma-tenant"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// Tenant Schema Template ({unique_tenant_identifier}_clinic_schema)
+// NOTE: Intentionally omits @@schema(...) so PrismaPg(pool, { schema })
+//       dynamically scopes every query to the resolved tenant schema.
+// ============================================================================
+
+model tenant_configuration {
+  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  singleton_key            String    @unique @default("default") @db.VarChar(32)
+  clinic_profile           Json      @default("{}")
+  branding                 Json      @default("{}")
+  default_branch_id        String?   @db.Uuid
+  currency                 String    @default("USD") @db.VarChar(8)
+  timezone                 String    @default("UTC") @db.VarChar(64)
+  locale                   String    @default("en") @db.VarChar(16)
+  date_format              String    @default("yyyy-MM-dd") @db.VarChar(32)
+  time_format              String    @default("HH:mm") @db.VarChar(32)
+  enabled_modules          Json      @default("{}")
+  operational_settings     Json      @default("{}")
+  notification_preferences Json      @default("{}")
+  updated_by               String?   @db.Uuid
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  default_branch           branches? @relation("config_default_branch", fields: [default_branch_id], references: [id], onDelete: SetNull)
+}
+
+model schema_migrations {
+  version     String   @id @db.VarChar(64)
+  name        String   @db.VarChar(255)
+  checksum    String   @db.VarChar(64)
+  applied_at  DateTime @default(now()) @db.Timestamptz(6)
+  duration_ms Int?
+}
+
+model profiles {
+  id                                                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  full_name                                              String?
+  email                                                  String?
+  phone                                                  String?
+  specialty                                              String?
+  status                                                 UserStatus               @default(active)
+  created_at                                             DateTime                 @default(now())
+  is_profile_completed                                   Boolean?                 @default(false)
+  address                                                Json?
+  auth_user_id                                           String                   @unique @db.Uuid
+  tenant_id                                              String?                  @db.Uuid
+  role                                                   ProfileRole?
+  is_owner                                               Boolean                  @default(false)
+  clinic_id                                              String?                  @db.Uuid
+  branch_id                                              String?                  @db.Uuid
+  available_from                                         String?                  @default("09:00")
+  available_to                                           String?                  @default("17:00")
+  slot_duration_minutes                                  Int                      @default(30)
+  available_days                                         Int[]                    @default([0, 1, 2, 3, 4])
+  reviews_approved                                       appointment_reviews[]    @relation("review_approver")
+  reviews_as_doctor                                      appointment_reviews[]    @relation("review_doctor")
+  appointments                                           appointments[]
+  doctor_specialties                                     doctor_specialties[]
+  encounters                                             encounters[]
+  created_invoices                                       invoices[]               @relation("invoice_creator")
+  invoice_history_entries                                invoice_history[]        @relation("invoice_history_actor")
+  lab_orders                                             lab_orders[]             @relation("lab_order_doctor")
+  confirmed_lab_orders                                   lab_orders[]             @relation("lab_order_confirmer")
+  medical_files                                          medical_files[]
+  medical_records                                        medical_records[]
+  patients                                               patients[]
+  registered_patients                                    patients[]               @relation("patient_registered_by")
+  archived_patients                                      patients[]               @relation("patient_archived_by")
+  recorded_patient_allergies                             patient_allergies[]
+  recorded_patient_conditions                            patient_conditions[]
+  recorded_patient_guardians                             patient_guardians[]
+  pharmacy_sales                                         pharmacy_sales[]
+  prescription_dispenses                                 prescription_dispenses[]
+  prescriptions                                          prescriptions[]
+  created_medications                                    medications[]            @relation("medication_creator")
+  updated_medications                                    medications[]            @relation("medication_updater")
+  stopped_medications                                    medications[]            @relation("medication_stopper")
+  profile_branches                                       profile_branches[]
+  branches                                               branches?                @relation(fields: [branch_id], references: [id])
+  clinics                                                clinics?                 @relation(fields: [clinic_id], references: [id])
+  clinics_tenant                                         clinics?                 @relation("profile_tenant", fields: [tenant_id], references: [id])
+  stock_movements                                        stock_movements[]
+  stock_transfers_stock_transfers_approved_byToprofiles  stock_transfers[]        @relation("stock_transfers_approved_byToprofiles")
+  stock_transfers_stock_transfers_initiated_byToprofiles stock_transfers[]        @relation("stock_transfers_initiated_byToprofiles")
+  user_permissions                                       user_permissions[]
+  user_roles                                             user_roles[]
+  patient_body_charts                                    patient_body_charts[]
+
+  @@index([auth_user_id])
+  @@index([tenant_id])
+  @@index([branch_id])
+}
+
+model patients {
+  id                             String                   @id @default(uuid()) @db.Uuid
+  clinic_id                      String                   @db.Uuid
+  branch_id                      String?                  @db.Uuid
+  patient_number                 String                   @default("") @db.VarChar(32)
+  first_name                     String?
+  middle_name                    String?
+  last_name                      String?
+  preferred_name                 String?
+  gender                         Gender?
+  date_of_birth                  DateTime?                @db.Date
+  national_id                    String?                  @db.VarChar(64)
+  nationality                    String?                  @db.VarChar(64)
+  marital_status                 String?                  @db.VarChar(32)
+  occupation                     String?
+  blood_type                     String?                  @db.VarChar(8)
+  phone                          String?
+  secondary_phone                String?
+  email                          String?
+  address                        String?
+  preferred_contact_method       String?                  @default("phone") @db.VarChar(24)
+  preferred_language             String?                  @default("en") @db.VarChar(16)
+  phone_verified                 Boolean                  @default(false)
+  email_verified                 Boolean                  @default(false)
+  country                        String?                  @db.VarChar(64)
+  state_governorate              String?                  @db.VarChar(128)
+  city                           String?                  @db.VarChar(128)
+  district                       String?                  @db.VarChar(128)
+  street                         String?
+  building_number                String?                  @db.VarChar(64)
+  apartment_unit                 String?                  @db.VarChar(64)
+  postal_code                    String?                  @db.VarChar(32)
+  address_notes                  String?
+  emergency_contact_name         String?
+  emergency_contact_relationship String?                  @db.VarChar(64)
+  emergency_contact_phone        String?
+  emergency_contact_alt_phone    String?
+  emergency_contact_notes        String?
+  status                         String                   @default("active") @db.VarChar(24)
+  registration_source            String                   @default("staff") @db.VarChar(32)
+  registered_by                  String?                  @db.Uuid
+  registered_at                  DateTime                 @default(now()) @db.Timestamptz(6)
+  archived_at                    DateTime?                @db.Timestamptz(6)
+  archived_by                    String?                  @db.Uuid
+  deceased_at                    DateTime?                @db.Timestamptz(6)
+  created_at                     DateTime                 @default(now())
+  profile_id                     String?                  @db.Uuid
+  deleted_at                     DateTime?
+  updated_at                     DateTime                 @default(now()) @updatedAt
+  appointment_reviews            appointment_reviews[]
+  appointments                   appointments[]
+  encounters                     encounters[]
+  file_storage                   file_storage[]
+  insurance_claims               insurance_claims[]
+  invoices                       invoices[]
+  lab_orders                     lab_orders[]
+  medical_files                  medical_files[]
+  medical_records                medical_records[]
+  patient_insurances             patient_insurances[]
+  patient_allergies              patient_allergies[]
+  patient_conditions             patient_conditions[]
+  patient_guardians              patient_guardians[]
+  branches                       branches?                @relation(fields: [branch_id], references: [id])
+  clinics                        clinics                  @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  profiles                       profiles?                @relation(fields: [profile_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  registered_by_profile          profiles?                @relation("patient_registered_by", fields: [registered_by], references: [id], onDelete: SetNull)
+  archived_by_profile            profiles?                @relation("patient_archived_by", fields: [archived_by], references: [id], onDelete: SetNull)
+  pharmacy_sales                 pharmacy_sales[]
+  prescription_dispenses         prescription_dispenses[]
+  prescriptions                  prescriptions[]
+  patient_body_charts            patient_body_charts[]
+
+  @@unique([clinic_id, id], map: "patients_clinic_id_id_key")
+  @@unique([clinic_id, patient_number], map: "patients_clinic_id_patient_number_key")
+  @@index([clinic_id])
+  @@index([clinic_id, updated_at, id])
+  @@index([clinic_id, phone])
+}
+
+model document_sequences {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id      String    @db.Uuid
+  document_type  String
+  prefix         String    @default("")
+  padding        Int       @default(5)
+  reset_period   String    @default("never")
+  period_key     String    @default("")
+  include_period Boolean   @default(true)
+  current_value  BigInt    @default(0)
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at     DateTime? @db.Timestamptz(6)
+  created_by     String?   @db.Uuid
+  updated_by     String?   @db.Uuid
+  clinics        clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, document_type, period_key], map: "document_sequences_tenant_type_period_key")
+  @@index([tenant_id, document_type], map: "idx_document_sequences_tenant")
+}
+
+model patient_allergies {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id       String    @db.Uuid
+  patient_id      String    @db.Uuid
+  allergen        String
+  allergy_type    String    @default("drug") @db.VarChar(32)
+  severity        String    @default("moderate") @db.VarChar(24)
+  reaction        String?
+  clinical_status String    @default("active") @db.VarChar(24)
+  onset_date      DateTime? @db.Date
+  notes           String?
+  recorded_by     String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime? @db.Timestamptz(6)
+  clinics         clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients        patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_allergies_clinic_patient_fk")
+  recorder        profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
+}
+
+model patient_conditions {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id           String    @db.Uuid
+  patient_id          String    @db.Uuid
+  code                String?   @db.VarChar(32)
+  code_system         String?   @default("ICD-10") @db.VarChar(32)
+  name                String
+  category            String    @default("chronic") @db.VarChar(32)
+  clinical_status     String    @default("active") @db.VarChar(24)
+  verification_status String    @default("confirmed") @db.VarChar(24)
+  severity            String?   @db.VarChar(24)
+  onset_date          DateTime? @db.Date
+  resolved_date       DateTime? @db.Date
+  notes               String?
+  recorded_by         String?   @db.Uuid
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at          DateTime? @db.Timestamptz(6)
+  clinics             clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients            patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_conditions_clinic_patient_fk")
+  recorder            profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
+}
+
+model patient_guardians {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id            String    @db.Uuid
+  patient_id           String    @db.Uuid
+  full_name            String
+  relationship         String    @db.VarChar(64)
+  phone                String
+  alt_phone            String?
+  email                String?
+  national_id          String?   @db.VarChar(64)
+  is_primary           Boolean   @default(false)
+  is_emergency_contact Boolean   @default(true)
+  is_legal_guardian    Boolean   @default(true)
+  address              String?
+  notes                String?
+  recorded_by          String?   @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at           DateTime? @db.Timestamptz(6)
+  clinics              clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients             patients  @relation(fields: [clinic_id, patient_id], references: [clinic_id, id], onDelete: Cascade, map: "patient_guardians_clinic_patient_fk")
+  recorder             profiles? @relation(fields: [recorded_by], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id])
+}
+
+model appointments {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  clinic_id             String                 @db.Uuid
+  branch_id             String?                @db.Uuid
+  patient_id            String                 @db.Uuid
+  doctor_id             String?                @db.Uuid
+  catalog_item_id       String?                @db.Uuid
+  appointment_date      DateTime
+  status                AppointmentStatus      @default(scheduled)
+  notes                 String?
+  created_at            DateTime               @default(now())
+  deleted_at            DateTime?
+  updated_at            DateTime               @default(now()) @updatedAt
+  checked_in_at         DateTime?
+  review                appointment_reviews?
+  billing_catalog_items billing_catalog_items? @relation(fields: [catalog_item_id], references: [id], onDelete: SetNull)
+  branches              branches?              @relation(fields: [branch_id], references: [id])
+  clinics               clinics                @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  profiles              profiles?              @relation(fields: [doctor_id], references: [id])
+  patients              patients               @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+  encounters            encounters[]
+  invoices              invoices[]
+  lab_orders            lab_orders[]
+  patient_body_charts   patient_body_charts[]
+
+  @@index([appointment_date])
+  @@index([clinic_id])
+  @@index([catalog_item_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model payments {
+  id             String        @id @default(uuid()) @db.Uuid
+  invoice_id     String        @db.Uuid
+  amount         Decimal?      @db.Decimal(12, 2)
+  payment_method String?
+  status         PaymentStatus @default(pending)
+  paid_at        DateTime?
+  clinic_id      String        @db.Uuid
+  deleted_at     DateTime?
+  updated_at     DateTime      @default(now()) @updatedAt
+  invoices       invoices      @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([clinic_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model invoices {
+  id               String             @id @default(uuid()) @db.Uuid
+  clinic_id        String             @db.Uuid
+  branch_id        String?            @db.Uuid
+  patient_id       String?            @db.Uuid
+  appointment_id   String?            @db.Uuid
+  created_by       String?            @db.Uuid
+  invoice_type     String?
+  total_amount     Decimal?           @db.Decimal(12, 2)
+  status           InvoiceStatus      @default(draft)
+  created_at       DateTime           @default(now())
+  deleted_at       DateTime?
+  invoice_number   String?
+  updated_at       DateTime           @default(now()) @updatedAt
+  insurance_claims insurance_claims[]
+  invoice_history  invoice_history[]
+  invoice_items    invoice_items[]
+  appointments     appointments?      @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  branches         branches?          @relation(fields: [branch_id], references: [id])
+  clinics          clinics            @relation(fields: [clinic_id], references: [id])
+  creator          profiles?          @relation("invoice_creator", fields: [created_by], references: [id], onDelete: SetNull)
+  patients         patients?          @relation(fields: [patient_id], references: [id])
+  payments         payments[]
+  pharmacy_sales   pharmacy_sales[]
+
+  @@index([appointment_id])
+  @@index([branch_id])
+  @@index([created_by])
+  @@index([clinic_id, updated_at, id])
+}
+
+model invoice_history {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id       String    @db.Uuid
+  invoice_id      String    @db.Uuid
+  action          String
+  changed_by      String?   @db.Uuid
+  changed_by_name String?
+  changed_by_role String?
+  reason          String?
+  previous_data   Json?
+  new_data        Json?
+  created_at      DateTime  @default(now())
+  actor           profiles? @relation("invoice_history_actor", fields: [changed_by], references: [id], onDelete: SetNull)
+  clinics         clinics   @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  invoices        invoices  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([invoice_id, created_at(sort: Desc)])
+  @@index([clinic_id])
+}
+
+model encounters {
+  id                  String                @id @default(uuid()) @db.Uuid
+  clinic_id           String                @db.Uuid
+  patient_id          String                @db.Uuid
+  branch_id           String?               @db.Uuid
+  doctor_id           String?               @db.Uuid
+  encounter_type      String?
+  diagnosis           String?
+  encounter_date      DateTime              @default(now())
+  appointment_id      String?               @db.Uuid
+  notes               String?
+  deleted_at          DateTime?
+  updated_at          DateTime              @default(now()) @updatedAt
+  appointments        appointments?         @relation(fields: [appointment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branches            branches?             @relation(fields: [branch_id], references: [id])
+  clinics             clinics               @relation(fields: [clinic_id], references: [id])
+  profiles            profiles?             @relation(fields: [doctor_id], references: [id])
+  patients            patients              @relation(fields: [patient_id], references: [id])
+  insurance_claims    insurance_claims[]
+  lab_orders          lab_orders[]
+  patient_body_charts patient_body_charts[]
+
+  @@index([clinic_id, updated_at, id])
+}
+
+model lab_orders {
+  id                    String        @id @default(uuid()) @db.Uuid
+  clinic_id             String        @db.Uuid
+  encounter_id          String?       @db.Uuid
+  patient_id            String        @db.Uuid
+  branch_id             String?       @db.Uuid
+  doctor_id             String?       @db.Uuid
+  test_name             String?
+  external_lab_provider String?
+  external_order_id     String?
+  status                String        @default("ordered")
+  doctor_notes          String?
+  confirmed_at          DateTime?
+  confirmed_by          String?       @db.Uuid
+  created_at            DateTime      @default(now())
+  deleted_at            DateTime?
+  updated_at            DateTime      @default(now()) @updatedAt
+  appointment_id        String?       @db.Uuid
+  appointments          appointments? @relation(fields: [appointment_id], references: [id])
+  branches              branches?     @relation(fields: [branch_id], references: [id])
+  clinics               clinics       @relation(fields: [clinic_id], references: [id])
+  confirmer             profiles?     @relation("lab_order_confirmer", fields: [confirmed_by], references: [id], onDelete: SetNull)
+  profiles              profiles?     @relation("lab_order_doctor", fields: [doctor_id], references: [id])
+  encounters            encounters?   @relation(fields: [encounter_id], references: [id])
+  patients              patients      @relation(fields: [patient_id], references: [id])
+  lab_results           lab_results[]
+
+  @@index([appointment_id])
+  @@index([confirmed_by])
+  @@index([clinic_id, updated_at, id])
+}
+
+model lab_results {
+  id              String     @id @default(uuid()) @db.Uuid
+  lab_order_id    String     @db.Uuid
+  result_data     Json?
+  result_file_url String?
+  received_at     DateTime?
+  clinic_id       String     @db.Uuid
+  deleted_at      DateTime?
+  updated_at      DateTime   @default(now()) @updatedAt
+  lab_orders      lab_orders @relation(fields: [lab_order_id], references: [id], onDelete: Cascade)
+
+  @@index([clinic_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model prescription_dispenses {
+  id                          String                        @id @default(uuid()) @db.Uuid
+  clinic_id                   String                        @db.Uuid
+  branch_id                   String?                       @db.Uuid
+  medical_record_id           String?                       @db.Uuid
+  patient_id                  String?                       @db.Uuid
+  dispensed_by                String?                       @db.Uuid
+  dispensed_at                DateTime                      @default(now())
+  deleted_at                  DateTime?
+  updated_at                  DateTime                      @default(now()) @updatedAt
+  prescription_dispense_items prescription_dispense_items[]
+  branches                    branches?                     @relation(fields: [branch_id], references: [id])
+  clinics                     clinics                       @relation(fields: [clinic_id], references: [id])
+  profiles                    profiles?                     @relation(fields: [dispensed_by], references: [id])
+  medical_records             medical_records?              @relation(fields: [medical_record_id], references: [id])
+  patients                    patients?                     @relation(fields: [patient_id], references: [id])
+
+  @@index([clinic_id, updated_at, id])
+}
+
+model roles {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String
+  created_at            DateTime           @default(now())
+  created_by            String?            @db.Uuid
+  deleted_at            DateTime?
+  description           String?
+  is_active             Boolean            @default(true)
+  is_system             Boolean            @default(false)
+  tenant_id             String             @db.Uuid
+  updated_at            DateTime           @default(now()) @updatedAt
+  updated_by            String?            @db.Uuid
+  role_group_roles      role_group_roles[]
+  role_hierarchy_child  role_hierarchy[]   @relation("child_role")
+  role_hierarchy_parent role_hierarchy[]   @relation("parent_role")
+  role_permissions      role_permissions[]
+  clinics               clinics            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  tenant_roles          tenant_roles[]
+  user_roles            user_roles[]
+
+  @@unique([tenant_id, name])
+}
+
+model permissions {
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String                 @unique
+  category_id           String?                @db.Uuid
+  created_at            DateTime               @default(now())
+  created_by            String?                @db.Uuid
+  deleted_at            DateTime?
+  description           String?
+  group_id              String?                @db.Uuid
+  is_active             Boolean                @default(true)
+  tenant_id             String?                @db.Uuid
+  updated_at            DateTime               @default(now()) @updatedAt
+  updated_by            String?                @db.Uuid
+  permission_categories permission_categories? @relation(fields: [category_id], references: [id])
+  permission_groups     permission_groups?     @relation(fields: [group_id], references: [id])
+  role_permissions      role_permissions[]
+  tenant_permissions    tenant_permissions[]
+  user_permissions      user_permissions[]
+}
+
+model permission_categories {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String?       @db.Uuid
+  name        String        @unique
+  description String?
+  is_active   Boolean       @default(true)
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @default(now()) @updatedAt
+  deleted_at  DateTime?
+  created_by  String?       @db.Uuid
+  updated_by  String?       @db.Uuid
+  permissions permissions[]
+}
+
+model permission_groups {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String?       @db.Uuid
+  name        String        @unique
+  description String?
+  is_active   Boolean       @default(true)
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @default(now()) @updatedAt
+  deleted_at  DateTime?
+  created_by  String?       @db.Uuid
+  updated_by  String?       @db.Uuid
+  permissions permissions[]
+}
+
+model user_roles {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenant_id  String    @db.Uuid
+  profile_id String    @db.Uuid
+  role_id    String    @db.Uuid
+  is_active  Boolean   @default(true)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @default(now()) @updatedAt
+  deleted_at DateTime?
+  created_by String?   @db.Uuid
+  updated_by String?   @db.Uuid
+  profiles   profiles  @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  roles      roles     @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  clinics    clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, profile_id, role_id])
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  created_at    DateTime    @default(now())
+  created_by    String?     @db.Uuid
+  deleted_at    DateTime?
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  is_active     Boolean     @default(true)
+  is_deny       Boolean     @default(false)
+  tenant_id     String      @db.Uuid
+  updated_at    DateTime    @default(now()) @updatedAt
+  updated_by    String?     @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  clinics       clinics     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, role_id, permission_id])
+}
+
+model user_permissions {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String      @db.Uuid
+  profile_id    String      @db.Uuid
+  permission_id String      @db.Uuid
+  is_deny       Boolean     @default(false)
+  expires_at    DateTime?
+  is_active     Boolean     @default(true)
+  created_at    DateTime    @default(now())
+  updated_at    DateTime    @default(now()) @updatedAt
+  deleted_at    DateTime?
+  created_by    String?     @db.Uuid
+  updated_by    String?     @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  profiles      profiles    @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  clinics       clinics     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, profile_id, permission_id])
+}
+
+model tenant_permissions {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenant_id     String      @db.Uuid
+  permission_id String      @db.Uuid
+  is_active     Boolean     @default(true)
+  created_at    DateTime    @default(now())
+  updated_at    DateTime    @default(now()) @updatedAt
+  deleted_at    DateTime?
+  created_by    String?     @db.Uuid
+  updated_by    String?     @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  clinics       clinics     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, permission_id])
+}
+
+model tenant_roles {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenant_id  String    @db.Uuid
+  role_id    String    @db.Uuid
+  is_active  Boolean   @default(true)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @default(now()) @updatedAt
+  deleted_at DateTime?
+  created_by String?   @db.Uuid
+  updated_by String?   @db.Uuid
+  roles      roles     @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  clinics    clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, role_id])
+}
+
+model role_hierarchy {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenant_id      String    @db.Uuid
+  parent_role_id String    @db.Uuid
+  child_role_id  String    @db.Uuid
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @default(now()) @updatedAt
+  deleted_at     DateTime?
+  created_by     String?   @db.Uuid
+  updated_by     String?   @db.Uuid
+  child_role     roles     @relation("child_role", fields: [child_role_id], references: [id], onDelete: Cascade)
+  parent_role    roles     @relation("parent_role", fields: [parent_role_id], references: [id], onDelete: Cascade)
+  clinics        clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, parent_role_id, child_role_id])
+}
+
+model role_groups {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenant_id   String             @db.Uuid
+  name        String
+  description String?
+  is_active   Boolean            @default(true)
+  created_at  DateTime           @default(now())
+  updated_at  DateTime           @default(now()) @updatedAt
+  deleted_at  DateTime?
+  created_by  String?            @db.Uuid
+  updated_by  String?            @db.Uuid
+  roles       role_group_roles[]
+  clinics     clinics            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, name])
+}
+
+model role_group_roles {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenant_id     String      @db.Uuid
+  role_group_id String      @db.Uuid
+  role_id       String      @db.Uuid
+  is_active     Boolean     @default(true)
+  created_at    DateTime    @default(now())
+  updated_at    DateTime    @default(now()) @updatedAt
+  deleted_at    DateTime?
+  created_by    String?     @db.Uuid
+  updated_by    String?     @db.Uuid
+  role_group    role_groups @relation(fields: [role_group_id], references: [id], onDelete: Cascade)
+  role          roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  clinics       clinics     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([tenant_id, role_group_id, role_id])
+}
+
+model audit_logs {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenant_id   String    @db.Uuid
+  action      String
+  actor_id    String?   @db.Uuid
+  actor_email String?
+  entity_type String?
+  entity_id   String?   @db.Uuid
+  old_values  Json?
+  new_values  Json?
+  ip_address  String?
+  user_agent  String?
+  device      String?
+  is_active   Boolean   @default(true)
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @default(now()) @updatedAt
+  deleted_at  DateTime?
+  created_by  String?   @db.Uuid
+  updated_by  String?   @db.Uuid
+  clinics     clinics   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+}
+
+model branches {
+  id                                                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_id                                                 String?                  @db.Uuid
+  clinic_id                                                String?                  @db.Uuid
+  name                                                     String
+  address                                                  String?
+  phone                                                    String?
+  status                                                   BranchStatus             @default(active)
+  created_at                                               DateTime                 @default(now())
+  appointments                                             appointments[]
+  clinic_branches                                          clinic_branches[]
+  clinics                                                  clinics?                 @relation(fields: [clinic_id], references: [id], onDelete: SetNull)
+  encounters                                               encounters[]
+  invoices                                                 invoices[]
+  lab_orders                                               lab_orders[]
+  medical_files                                            medical_files[]
+  medication_batches                                       medication_batches[]
+  patients                                                 patients[]
+  pharmacy_inventory                                       pharmacy_inventory[]
+  pharmacy_sales                                           pharmacy_sales[]
+  prescription_dispenses                                   prescription_dispenses[]
+  prescriptions                                            prescriptions[]
+  profile_branches                                         profile_branches[]
+  profiles                                                 profiles[]
+  purchase_orders                                          purchase_orders[]
+  stock_movements                                          stock_movements[]
+  stock_transfers_stock_transfers_from_branch_idTobranches stock_transfers[]        @relation("stock_transfers_from_branch_idTobranches")
+  stock_transfers_stock_transfers_to_branch_idTobranches   stock_transfers[]        @relation("stock_transfers_to_branch_idTobranches")
+  patient_body_charts                                      patient_body_charts[]
+  default_for_config                                       tenant_configuration[]   @relation("config_default_branch")
+
+  @@index([clinic_id])
+  @@index([owner_id])
+}
+
+model clinic_branches {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id  String   @db.Uuid
+  branch_id  String   @db.Uuid
+  is_primary Boolean  @default(false)
+  created_at DateTime @default(now())
+  branches   branches @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  clinics    clinics  @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+
+  @@unique([clinic_id, branch_id])
+  @@index([clinic_id])
+  @@index([branch_id])
+}
+
+model profile_branches {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profile_id String   @db.Uuid
+  clinic_id  String   @db.Uuid
+  branch_id  String   @db.Uuid
+  is_primary Boolean  @default(false)
+  created_at DateTime @default(now())
+  branches   branches @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  clinics    clinics  @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  profiles   profiles @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+
+  @@unique([profile_id, clinic_id, branch_id], map: "profile_branches_profile_clinic_branch_key")
+  @@index([profile_id])
+  @@index([clinic_id])
+  @@index([branch_id])
+}
+
+model clinics {
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                    String
+  registration_number     String?
+  email                   String?
+  phone                   String?
+  subscription_plan       String?
+  status                  ClinicStatus             @default(trial)
+  request_ref             String?                  @unique
+  activated_at            DateTime?
+  reviewed_by             String?                  @db.Uuid
+  reviewed_at             DateTime?
+  rejection_reason        String?
+  created_at              DateTime                 @default(now())
+  updated_at              DateTime                 @default(now())
+  is_primary              Boolean?                 @default(false)
+  auth_user_id            String?                  @db.Uuid
+  onboarding_completed_at DateTime?
+  have_pharmacy           Boolean?                 @default(false)
+  have_lab                Boolean?                 @default(false)
+  have_radio_center       Boolean?                 @default(false)
+  specialty_id            String?                  @db.Uuid
+  appointment_reviews     appointment_reviews[]
+  appointments            appointments[]
+  audit_logs              audit_logs[]
+  billing_catalog_items   billing_catalog_items[]
+  branches                branches[]
+  clinic_branches         clinic_branches[]
+  encounters              encounters[]
+  file_storage            file_storage[]
+  insurance_claims        insurance_claims[]
+  insurance_providers     insurance_providers[]
+  invoice_history         invoice_history[]
+  invoices                invoices[]
+  lab_orders              lab_orders[]
+  medical_records         medical_records[]
+  medication_batches      medication_batches[]
+  medications             medications[]
+  patient_insurances      patient_insurances[]
+  patient_allergies       patient_allergies[]
+  patient_conditions      patient_conditions[]
+  patient_guardians       patient_guardians[]
+  document_sequences      document_sequences[]
+  patients                patients[]
+  pharmacy_inventory      pharmacy_inventory[]
+  pharmacy_sales          pharmacy_sales[]
+  prescription_dispenses  prescription_dispenses[]
+  prescriptions           prescriptions[]
+  profile_branches        profile_branches[]
+  profiles                profiles[]
+  staff_profiles          profiles[]               @relation("profile_tenant")
+  purchase_orders         purchase_orders[]
+  role_group_roles        role_group_roles[]
+  role_groups             role_groups[]
+  role_hierarchy          role_hierarchy[]
+  role_permissions        role_permissions[]
+  roles                   roles[]
+  stock_movements         stock_movements[]
+  suppliers               suppliers[]
+  tenant_permissions      tenant_permissions[]
+  tenant_roles            tenant_roles[]
+  user_permissions        user_permissions[]
+  user_roles              user_roles[]
+  patient_body_charts     patient_body_charts[]
+
+  @@index([status])
+  @@index([auth_user_id])
+  @@index([specialty_id])
+}
+
+model file_storage {
+  id            String    @id @db.Uuid
+  clinic_id     String    @db.Uuid
+  patient_id    String?   @db.Uuid
+  related_table String?
+  related_id    String?   @db.Uuid
+  file_url      String?
+  file_type     String?
+  created_at    DateTime  @default(now())
+  clinics       clinics   @relation(fields: [clinic_id], references: [id])
+  patients      patients? @relation(fields: [patient_id], references: [id])
+}
+
+model insurance_claims {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id          String              @db.Uuid
+  patient_id         String?             @db.Uuid
+  encounter_id       String?             @db.Uuid
+  insurance_id       String?             @db.Uuid
+  invoice_id         String?             @db.Uuid
+  claim_amount       Decimal?            @db.Decimal(12, 2)
+  approved_amount    Decimal?            @db.Decimal(12, 2)
+  status             ClaimStatus         @default(submitted)
+  submitted_at       DateTime            @default(now())
+  clinics            clinics             @relation(fields: [clinic_id], references: [id])
+  encounters         encounters?         @relation(fields: [encounter_id], references: [id])
+  patient_insurances patient_insurances? @relation(fields: [insurance_id], references: [id])
+  invoices           invoices?           @relation(fields: [invoice_id], references: [id])
+  patients           patients?           @relation(fields: [patient_id], references: [id])
+}
+
+model insurance_providers {
+  id                           String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                         String
+  contact_email                String?
+  contact_phone                String?
+  clinic_id                    String                  @db.Uuid
+  covered_visits               Int?
+  created_at                   DateTime                @default(now())
+  deduction_type               InsuranceDeductionType  @default(fixed)
+  deduction_value              Decimal                 @default(0) @db.Decimal(12, 2)
+  consultation_deduction_type  InsuranceDeductionType?
+  consultation_deduction_value Decimal?                @db.Decimal(12, 2)
+  lab_deduction_type           InsuranceDeductionType?
+  lab_deduction_value          Decimal?                @db.Decimal(12, 2)
+  pharmacy_deduction_type      InsuranceDeductionType?
+  pharmacy_deduction_value     Decimal?                @db.Decimal(12, 2)
+  deleted_at                   DateTime?
+  is_active                    Boolean                 @default(true)
+  updated_at                   DateTime                @default(now()) @updatedAt
+  clinics                      clinics                 @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patient_insurances           patient_insurances[]
+
+  @@index([clinic_id])
+}
+
+model invoice_items {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  invoice_id            String                 @db.Uuid
+  catalog_item_id       String?                @db.Uuid
+  category              BillingItemCategory    @default(other)
+  description           String?
+  quantity              Int?
+  unit_price            Decimal?               @db.Decimal(12, 2)
+  total_price           Decimal?               @db.Decimal(12, 2)
+  clinic_id             String                 @db.Uuid
+  deleted_at            DateTime?
+  updated_at            DateTime               @default(now()) @updatedAt
+  billing_catalog_items billing_catalog_items? @relation(fields: [catalog_item_id], references: [id], onDelete: SetNull)
+  invoices              invoices               @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([clinic_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model medical_files {
+  id          String    @id @db.Uuid
+  patient_id  String    @db.Uuid
+  branch_id   String?   @db.Uuid
+  file_type   String?
+  file_url    String
+  uploaded_by String?   @db.Uuid
+  created_at  DateTime  @default(now())
+  branches    branches? @relation(fields: [branch_id], references: [id])
+  patients    patients  @relation(fields: [patient_id], references: [id])
+  profiles    profiles? @relation(fields: [uploaded_by], references: [id])
+
+  @@index([patient_id])
+}
+
+model medical_records {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  clinic_id              String                   @db.Uuid
+  patient_id             String                   @db.Uuid
+  doctor_id              String?                  @db.Uuid
+  diagnosis              String?
+  treatment              String?
+  notes                  String?
+  created_at             DateTime                 @default(now())
+  deleted_at             DateTime?
+  updated_at             DateTime                 @default(now()) @updatedAt
+  clinics                clinics                  @relation(fields: [clinic_id], references: [id])
+  profiles               profiles?                @relation(fields: [doctor_id], references: [id])
+  patients               patients                 @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+  prescription_dispenses prescription_dispenses[]
+
+  @@index([clinic_id, updated_at, id])
+}
+
+model medication_batches {
+  id                          String                        @id @db.Uuid
+  clinic_id                   String                        @db.Uuid
+  branch_id                   String                        @db.Uuid
+  medication_id               String                        @db.Uuid
+  batch_number                String?
+  expiry_date                 DateTime                      @db.Date
+  purchase_price              Decimal?                      @db.Decimal(10, 2)
+  selling_price               Decimal?                      @db.Decimal(10, 2)
+  quantity_received           Int?
+  quantity_remaining          Int?
+  supplier_id                 String?                       @db.Uuid
+  received_at                 DateTime                      @default(now())
+  branches                    branches                      @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  clinics                     clinics                       @relation(fields: [clinic_id], references: [id])
+  medications                 medications                   @relation(fields: [medication_id], references: [id])
+  suppliers                   suppliers?                    @relation(fields: [supplier_id], references: [id])
+  pharmacy_sale_items         pharmacy_sale_items[]
+  prescription_dispense_items prescription_dispense_items[]
+  stock_movements             stock_movements[]
+
+  @@unique([branch_id, medication_id, batch_number])
+  @@index([expiry_date])
+}
+
+model medications {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id            String                 @db.Uuid
+  fhir_resource_type   String?                @default("Medication")
+  code_system          String?
+  code                 String?
+  generic_name         String
+  brand_name           String?
+  category             String?
+  strength             String?
+  form                 String?
+  route                String?
+  manufacturer         String?
+  barcode              String?
+  price                Decimal?               @db.Decimal(10, 2)
+  default_dosage       String?
+  default_frequency    String?
+  default_duration     String?
+  default_quantity     Int?
+  default_instructions String?
+  is_active            Boolean                @default(true)
+  stopped_at           DateTime?
+  stopped_by           String?                @db.Uuid
+  stop_reason          String?
+  created_by           String?                @db.Uuid
+  updated_by           String?                @db.Uuid
+  created_at           DateTime               @default(now())
+  updated_at           DateTime               @default(now()) @updatedAt
+  medication_batches   medication_batches[]
+  clinics              clinics                @relation(fields: [clinic_id], references: [id])
+  creator              profiles?              @relation("medication_creator", fields: [created_by], references: [id], onDelete: SetNull)
+  updater              profiles?              @relation("medication_updater", fields: [updated_by], references: [id], onDelete: SetNull)
+  stopper              profiles?              @relation("medication_stopper", fields: [stopped_by], references: [id], onDelete: SetNull)
+  pharmacy_inventory   pharmacy_inventory[]
+  prescription_items   prescription_items[]
+  purchase_order_items purchase_order_items[]
+  stock_transfer_items stock_transfer_items[]
+
+  @@unique([clinic_id, generic_name, strength])
+  @@index([clinic_id, is_active])
+  @@index([clinic_id, category])
+  @@index([code])
+  @@index([generic_name])
+}
+
+model patient_insurances {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id          String              @db.Uuid
+  provider_id         String              @db.Uuid
+  policy_number       String?
+  valid_from          DateTime?           @db.Date
+  valid_to            DateTime?           @db.Date
+  clinic_id           String              @db.Uuid
+  created_at          DateTime            @default(now())
+  deleted_at          DateTime?
+  is_active           Boolean             @default(true)
+  updated_at          DateTime            @default(now()) @updatedAt
+  visits_used         Int                 @default(0)
+  insurance_claims    insurance_claims[]
+  clinics             clinics             @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  patients            patients            @relation(fields: [patient_id], references: [id])
+  insurance_providers insurance_providers @relation(fields: [provider_id], references: [id])
+
+  @@index([clinic_id])
+  @@index([patient_id])
+}
+
+model pharmacy_inventory {
+  id            String      @id @db.Uuid
+  clinic_id     String      @db.Uuid
+  branch_id     String      @db.Uuid
+  medication_id String      @db.Uuid
+  quantity      Int         @default(0)
+  reorder_level Int         @default(10)
+  is_active     Boolean     @default(true)
+  branches      branches    @relation(fields: [branch_id], references: [id], onDelete: Cascade)
+  clinics       clinics     @relation(fields: [clinic_id], references: [id])
+  medications   medications @relation(fields: [medication_id], references: [id], onDelete: Cascade)
+
+  @@unique([branch_id, medication_id])
+  @@index([branch_id])
+  @@index([medication_id])
+}
+
+model pharmacy_sale_items {
+  id                  String             @id @db.Uuid
+  sale_id             String             @db.Uuid
+  medication_batch_id String             @db.Uuid
+  quantity            Int
+  unit_price          Decimal            @db.Decimal(10, 2)
+  total_price         Decimal            @db.Decimal(12, 2)
+  medication_batches  medication_batches @relation(fields: [medication_batch_id], references: [id])
+  pharmacy_sales      pharmacy_sales     @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+}
+
+model pharmacy_sales {
+  id                  String                @id @db.Uuid
+  clinic_id           String                @db.Uuid
+  branch_id           String?               @db.Uuid
+  patient_id          String?               @db.Uuid
+  invoice_id          String?               @db.Uuid
+  status              PharmacySaleStatus    @default(PENDING)
+  total_amount        Decimal?              @db.Decimal(12, 2)
+  payment_method      String?
+  created_by          String?               @db.Uuid
+  created_at          DateTime              @default(now())
+  pharmacy_sale_items pharmacy_sale_items[]
+  branches            branches?             @relation(fields: [branch_id], references: [id])
+  clinics             clinics               @relation(fields: [clinic_id], references: [id])
+  profiles            profiles?             @relation(fields: [created_by], references: [id])
+  invoices            invoices?             @relation(fields: [invoice_id], references: [id])
+  patients            patients?             @relation(fields: [patient_id], references: [id])
+
+  @@index([branch_id])
+  @@index([created_at])
+}
+
+model prescription_dispense_items {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  dispense_id            String                 @db.Uuid
+  medication_batch_id    String                 @db.Uuid
+  quantity               Int
+  unit_price             Decimal?               @db.Decimal(10, 2)
+  total_price            Decimal?               @db.Decimal(12, 2)
+  clinic_id              String                 @db.Uuid
+  deleted_at             DateTime?
+  updated_at             DateTime               @default(now()) @updatedAt
+  prescription_dispenses prescription_dispenses @relation(fields: [dispense_id], references: [id], onDelete: Cascade)
+  medication_batches     medication_batches     @relation(fields: [medication_batch_id], references: [id])
+
+  @@index([clinic_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model prescriptions {
+  id                 String               @id @default(uuid()) @db.Uuid
+  clinic_id          String               @db.Uuid
+  branch_id          String?              @db.Uuid
+  patient_id         String               @db.Uuid
+  doctor_id          String?              @db.Uuid
+  encounter_id       String?              @db.Uuid
+  diagnosis          String?
+  notes              String?
+  status             PrescriptionStatus   @default(active)
+  issued_at          DateTime             @default(now())
+  created_at         DateTime             @default(now())
+  updated_at         DateTime             @default(now()) @updatedAt
+  deleted_at         DateTime?
+  prescription_items prescription_items[]
+  branches           branches?            @relation(fields: [branch_id], references: [id])
+  clinics            clinics              @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  profiles           profiles?            @relation(fields: [doctor_id], references: [id])
+  patients           patients             @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+
+  @@index([clinic_id])
+  @@index([patient_id])
+  @@index([doctor_id])
+}
+
+model prescription_items {
+  id              String        @id @default(uuid()) @db.Uuid
+  clinic_id       String        @db.Uuid
+  prescription_id String        @db.Uuid
+  medication_id   String?       @db.Uuid
+  medication_name String
+  dosage          String?
+  frequency       String?
+  duration        String?
+  route           String?
+  quantity        Int?
+  instructions    String?
+  updated_at      DateTime      @default(now()) @updatedAt
+  deleted_at      DateTime?
+  medications     medications?  @relation(fields: [medication_id], references: [id])
+  prescriptions   prescriptions @relation(fields: [prescription_id], references: [id], onDelete: Cascade)
+
+  @@index([prescription_id])
+  @@index([clinic_id])
+}
+
+model purchase_order_items {
+  id                String          @id @db.Uuid
+  purchase_order_id String          @db.Uuid
+  medication_id     String          @db.Uuid
+  quantity          Int
+  unit_price        Decimal?        @db.Decimal(10, 2)
+  total_price       Decimal?        @db.Decimal(12, 2)
+  medications       medications     @relation(fields: [medication_id], references: [id])
+  purchase_orders   purchase_orders @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
+}
+
+model purchase_orders {
+  id                   String                 @id @db.Uuid
+  clinic_id            String                 @db.Uuid
+  branch_id            String?                @db.Uuid
+  supplier_id          String?                @db.Uuid
+  status               PurchaseOrderStatus    @default(DRAFT)
+  total_amount         Decimal?               @db.Decimal(12, 2)
+  ordered_at           DateTime?
+  received_at          DateTime?
+  created_at           DateTime               @default(now())
+  purchase_order_items purchase_order_items[]
+  branches             branches?              @relation(fields: [branch_id], references: [id])
+  clinics              clinics                @relation(fields: [clinic_id], references: [id])
+  suppliers            suppliers?             @relation(fields: [supplier_id], references: [id])
+}
+
+model stock_movements {
+  id                  String              @id @db.Uuid
+  clinic_id           String              @db.Uuid
+  branch_id           String?             @db.Uuid
+  medication_batch_id String?             @db.Uuid
+  movement_type       StockMovementType
+  quantity            Int
+  reference_id        String?             @db.Uuid
+  notes               String?
+  created_by          String?             @db.Uuid
+  created_at          DateTime            @default(now())
+  branches            branches?           @relation(fields: [branch_id], references: [id])
+  clinics             clinics             @relation(fields: [clinic_id], references: [id])
+  profiles            profiles?           @relation(fields: [created_by], references: [id])
+  medication_batches  medication_batches? @relation(fields: [medication_batch_id], references: [id])
+
+  @@index([medication_batch_id])
+}
+
+model stock_transfer_items {
+  id              String          @id @db.Uuid
+  transfer_id     String          @db.Uuid
+  medication_id   String          @db.Uuid
+  quantity        Int
+  medications     medications     @relation(fields: [medication_id], references: [id])
+  stock_transfers stock_transfers @relation(fields: [transfer_id], references: [id], onDelete: Cascade)
+}
+
+model stock_transfers {
+  id                                                String                 @id @db.Uuid
+  from_branch_id                                    String                 @db.Uuid
+  to_branch_id                                      String                 @db.Uuid
+  transfer_status                                   String                 @default("pending")
+  initiated_by                                      String?                @db.Uuid
+  approved_by                                       String?                @db.Uuid
+  created_at                                        DateTime               @default(now())
+  completed_at                                      DateTime?
+  stock_transfer_items                              stock_transfer_items[]
+  profiles_stock_transfers_approved_byToprofiles    profiles?              @relation("stock_transfers_approved_byToprofiles", fields: [approved_by], references: [id])
+  branches_stock_transfers_from_branch_idTobranches branches               @relation("stock_transfers_from_branch_idTobranches", fields: [from_branch_id], references: [id])
+  profiles_stock_transfers_initiated_byToprofiles   profiles?              @relation("stock_transfers_initiated_byToprofiles", fields: [initiated_by], references: [id])
+  branches_stock_transfers_to_branch_idTobranches   branches               @relation("stock_transfers_to_branch_idTobranches", fields: [to_branch_id], references: [id])
+
+  @@index([transfer_status])
+}
+
+model suppliers {
+  id                 String               @id @db.Uuid
+  clinic_id          String               @db.Uuid
+  name               String
+  contact_person     String?
+  phone              String?
+  email              String?
+  address            String?
+  created_at         DateTime             @default(now())
+  medication_batches medication_batches[]
+  purchase_orders    purchase_orders[]
+  clinics            clinics              @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+}
+
+model patient_body_charts {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id          String        @db.Uuid
+  branch_id          String?       @db.Uuid
+  patient_id         String        @db.Uuid
+  specialty_id       String?       @db.Uuid
+  diagram_key        String        @db.VarChar(64)
+  encounter_id       String?       @db.Uuid
+  appointment_id     String?       @db.Uuid
+  doctor_id          String?       @db.Uuid
+  version            Int           @default(1)
+  title              String?       @db.VarChar(255)
+  overall_notes      String?
+  chart_data         Json          @default("{}")
+  animated_svg       String
+  share_with_patient Boolean       @default(true)
+  created_at         DateTime      @default(now())
+  updated_at         DateTime      @default(now()) @updatedAt
+  deleted_at         DateTime?
+  clinics            clinics       @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  branches           branches?     @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  patients           patients      @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+  encounters         encounters?   @relation(fields: [encounter_id], references: [id], onDelete: SetNull)
+  appointments       appointments? @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  profiles           profiles?     @relation(fields: [doctor_id], references: [id], onDelete: SetNull)
+
+  @@index([clinic_id, patient_id, diagram_key, version(sort: Desc)])
+  @@index([patient_id, created_at(sort: Desc)])
+  @@index([encounter_id])
+  @@index([clinic_id, updated_at, id])
+}
+
+model doctor_specialties {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  profile_id   String   @db.Uuid
+  specialty_id String   @db.Uuid
+  created_at   DateTime @default(now())
+  profiles     profiles @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+
+  @@unique([profile_id, specialty_id])
+  @@index([profile_id])
+  @@index([specialty_id])
+}
+
+model appointment_reviews {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  appointment_id String       @unique @db.Uuid
+  clinic_id      String       @db.Uuid
+  patient_id     String       @db.Uuid
+  doctor_id      String?      @db.Uuid
+  rating         Int          @db.SmallInt
+  comment        String?
+  status         String       @default("pending")
+  approved_by    String?      @db.Uuid
+  approved_at    DateTime?
+  created_at     DateTime     @default(now())
+  updated_at     DateTime     @default(now()) @updatedAt
+  appointments   appointments @relation(fields: [appointment_id], references: [id], onDelete: Cascade)
+  approver       profiles?    @relation("review_approver", fields: [approved_by], references: [id])
+  clinics        clinics      @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  doctor         profiles?    @relation("review_doctor", fields: [doctor_id], references: [id])
+  patients       patients     @relation(fields: [patient_id], references: [id], onDelete: Cascade)
+
+  @@index([clinic_id, status])
+  @@index([patient_id])
+  @@index([status, created_at(sort: Desc)])
+}
+
+model notifications {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id      String?   @db.Uuid
+  group_id       String    @db.Uuid
+  sender_id      String    @db.Uuid
+  sender_role    String
+  sender_name    String?
+  recipient_id   String    @db.Uuid
+  recipient_role String
+  title          String
+  body           String
+  category       String?
+  priority       String    @default("normal")
+  deep_link      String?
+  status         String    @default("unread")
+  delivered_at   DateTime?
+  read_at        DateTime?
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @default(now()) @updatedAt
+  deleted_at     DateTime?
+  created_by     String?   @db.Uuid
+  updated_by     String?   @db.Uuid
+
+  @@unique([group_id, recipient_id])
+  @@index([recipient_id, status])
+  @@index([tenant_id])
+  @@index([group_id])
+  @@index([sender_id, created_at(sort: Desc)])
+}
+
+model whatsapp_templates {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String   @db.Uuid
+  key        String
+  name       String
+  body_en    String
+  body_ar    String?
+  variables  Json     @default("[]")
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now()) @updatedAt
+  created_by String?  @db.Uuid
+
+  @@unique([tenant_id, key])
+  @@index([tenant_id, is_active])
+}
+
+model whatsapp_messages {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id       String?  @db.Uuid
+  group_id        String   @db.Uuid
+  sender_id       String   @db.Uuid
+  sender_role     String
+  recipient_kind  String
+  recipient_id    String?  @db.Uuid
+  recipient_role  String?
+  to_phone        String
+  body            String
+  template_key    String?
+  status          String
+  waha_message_id String?
+  error           String?
+  created_at      DateTime @default(now())
+  created_by      String?  @db.Uuid
+
+  @@index([tenant_id, created_at])
+  @@index([group_id])
+  @@index([sender_id, created_at])
+}
+
+model billing_catalog_items {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clinic_id     String              @db.Uuid
+  name_en       String
+  name_ar       String
+  category      BillingItemCategory @default(other)
+  price         Decimal             @default(0) @db.Decimal(12, 2)
+  description   String?
+  is_active     Boolean             @default(true)
+  created_by    String?             @db.Uuid
+  created_at    DateTime            @default(now())
+  updated_at    DateTime            @default(now()) @updatedAt
+  deleted_at    DateTime?
+  appointments  appointments[]
+  clinics       clinics             @relation(fields: [clinic_id], references: [id], onDelete: Cascade)
+  invoice_items invoice_items[]
+
+  @@index([clinic_id, is_active])
+  @@index([clinic_id, category])
+}
+
+enum AppointmentStatus {
+  scheduled
+  checked_in
+  completed
+  cancelled
+  no_show
+}
+
+enum BranchStatus {
+  active
+  inactive
+}
+
+enum ClaimStatus {
+  submitted
+  approved
+  rejected
+  processing
+}
+
+enum ClinicStatus {
+  active
+  suspended
+  trial
+  under_review
+  rejected
+}
+
+enum EncounterType {
+  consultation
+  follow_up
+  emergency
+  procedure
+}
+
+enum Gender {
+  male
+  female
+  other
+}
+
+enum PrescriptionStatus {
+  active
+  completed
+  cancelled
+}
+
+enum InsuranceDeductionType {
+  fixed
+  percentage
+}
+
+enum BillingItemCategory {
+  consultation
+  lab
+  pharmacy
+  prescription
+  procedure
+  other
+}
+
+enum InvoiceStatus {
+  draft
+  issued
+  paid
+  cancelled
+}
+
+enum LabOrderStatus {
+  ordered
+  in_progress
+  completed
+  confirmed
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  refunded
+}
+
+enum PharmacySaleStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  EXPIRED
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+enum ProfileRole {
+  owner
+  staff
+  doctor
+  admin
+  patient
+  app_owner
+  super_admin
+  pharmacist
+  receptionist
+}
+
+enum UserStatus {
+  active
+  inactive
+  blocked
+}
